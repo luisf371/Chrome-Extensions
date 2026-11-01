@@ -712,6 +712,15 @@ test('a second click on the same tab while a summary is running does not start a
   assert.equal(w.messages.filter(m => m.action === 'createFloatingWindow').length, 2);
 });
 
+test('debug mode shows only the endpoint shape, never a key in the saved URL', async () => {
+  const w = worker({ settings: { enableDebugMode: true, apiUrl: 'https://generativelanguage.googleapis.com/v1beta/models/x:generateContent?key=AIzaSECRET' } });
+  await settles(w.call());
+  const debug = w.messages.find(m => m.content?.includes('[DEBUG MODE]'))?.content || '';
+  assert.match(debug, /Target URL:\*\* https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/x:generateContent\n/);
+  assert.doesNotMatch(JSON.stringify(w.messages), /AIzaSECRET/);
+  assert.equal(w.fetches.length, 0);
+});
+
 test('a stream that ends without any text is reported instead of looking complete', async () => {
   const w = worker({ fetch: async () => new Response(sse('[DONE]')) });
   await settles(w.call());

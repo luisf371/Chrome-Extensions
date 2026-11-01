@@ -757,7 +757,9 @@
 
     return html.replace(tagRegex, (match, slash, tagName, attributes) => {
       if (allowedTags.includes(tagName.toLowerCase())) {
-        // Remove any attributes for security, except for basic styling
+        // Drop every attribute except a plain integer start on <ol>, so a list split while streaming keeps its number.
+        const start = !slash && tagName.toLowerCase() === 'ol' && attributes.match(/^ start="(\d{1,9})"$/);
+        if (start) return `<ol start="${Number(start[1])}">`;
         return `<${slash}${tagName}>`;
       }
       // Escape disallowed tags

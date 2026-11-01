@@ -4,7 +4,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
-const source = fs.readFileSync(path.join(__dirname, '../content.js'), 'utf8');
+// Normalize so source slicing below also works on CRLF (autocrlf) checkouts.
+const source = fs.readFileSync(path.join(__dirname, '../content.js'), 'utf8').replace(/\r\n/g, '\n');
 const plain = value => JSON.parse(JSON.stringify(value));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -336,6 +337,24 @@ test('numbered items separated by blank lines stay in one list, and a split list
   const ended = convert('- a\n\n- b\n\nAfter');
   assert.equal((ended.match(/<ul>/g) || []).length, 1);
   assert.match(ended, /<\/ul>\n<p>After<\/p>/);
+});
+
+test('a numbered list streamed in pieces keeps its numbers through the sanitizer', async () => {
+  const h = harness();
+  await h.mount();
+  h.start();
+  const timers = [];
+  h.context.setTimeout = fn => timers.push(fn);
+  // Each render splits at blank lines, so every item is converted and sanitized on its own.
+  for (const piece of ['1. First\n\n2. Sec', 'ond\n\n3. Th', 'ird\n\n']) {
+    h.message({ action: 'appendToFloatingWindow', content: piece, isDelta: true });
+    timers.splice(0).forEach(fn => fn());
+  }
+  h.message({ action: 'appendToFloatingWindow', content: '<ol start="5" onclick="alert(1)">x', isDelta: true });
+  h.message({ action: 'streamEnd', fullResponse: 'done' });
+  const html = h.node('content').innerHTML;
+  assert.deepEqual([...html.matchAll(/<ol(?: start="(\d+)")?>/g)].map(m => m[1] || '1'), ['1', '2', '3']);
+  assert.match(html, /&lt;ol start="5" onclick="alert\(1\)"&gt;x/, 'model-written markup stays escaped');
 });
 
 test('Enter that confirms an IME candidate does not submit', async () => {

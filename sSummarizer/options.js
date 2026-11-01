@@ -949,7 +949,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     chrome.storage.local.get(['slashCommands'], (result) => {
       slashCommands = result.slashCommands || [];
-      savedSlashCommands = slashCommands.slice();
+      // Real copies: edits mutate slashCommands' objects, which must not reach the saved fallback.
+      savedSlashCommands = slashCommands.map(c => ({ ...c }));
       renderSlashCommands();
     });
 
@@ -1114,7 +1115,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const validCommands = [];
     slashCommands.forEach(cmd => {
       if (cmd.command.trim() && cmd.prompt.trim()) {
-        validCommands.push(cmd);
+        validCommands.push({ ...cmd });
         return;
       }
       const previous = cmd.id !== undefined && savedSlashCommands.find(c => c.id === cmd.id);

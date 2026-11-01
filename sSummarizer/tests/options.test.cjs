@@ -92,6 +92,26 @@ test('probe deadline covers success and error bodies while preserving HTTP statu
   }
 });
 
+test('clearing a saved command prompt keeps its last complete version in storage', () => {
+  const stored = [];
+  const context = vm.createContext({
+    slashCommands: [], savedSlashCommands: [], renderSlashCommands() {}, console,
+    document: { getElementById: () => ({ addEventListener() {} }) },
+    chrome: { runtime: {}, storage: { local: {
+      get: (keys, callback) => callback({ slashCommands: [{ id: 'a', command: 'tldr', prompt: 'Old prompt', isDefault: true }] }),
+      set: (value, callback) => { stored.push(JSON.parse(JSON.stringify(value.slashCommands))); callback?.(); }
+    } } }
+  });
+  for (const name of ['setupSlashCommands', 'saveSlashCommands']) vm.runInContext(actualFunction(name), context);
+  context.setupSlashCommands();
+  const command = context.slashCommands[0];
+  // The prompt textarea's input handler edits the live object, then saves.
+  const type = prompt => { command.prompt = prompt; context.saveSlashCommands(); return stored.at(-1)[0]; };
+  assert.deepEqual(type(''), { id: 'a', command: 'tldr', prompt: 'Old prompt', isDefault: true });
+  assert.equal(type('New prompt').prompt, 'New prompt');
+  assert.equal(type('').prompt, 'New prompt');
+});
+
 test('network failures clear the probe timer', async () => {
   const app = options(async () => { throw new TypeError('Failed to fetch'); });
   await app.click();

@@ -482,14 +482,22 @@ function summarizeMessageForDiagnostics(message) {
   };
 }
 
+// Saved custom URLs may carry credentials or tokens (e.g. ?key=); show and log only the endpoint shape.
+function endpointShape(url) {
+  try {
+    const { origin, pathname } = new URL(url);
+    return origin + pathname;
+  } catch {
+    return '';
+  }
+}
+
 function buildRequestDiagnostics({ uniqueId, providerKind, model, fetchUrl, requestBody, messages, openrouterDisableReasoning, isFollowUp, retryAttempt }) {
-  // Saved custom URLs may carry credentials or tokens; log only the endpoint shape.
-  const { origin, pathname } = new URL(fetchUrl);
   return {
     uniqueId,
     providerKind,
     model: model?.trim() || null,
-    fetchUrl: origin + pathname,
+    fetchUrl: endpointShape(fetchUrl),
     isFollowUp,
     retryAttempt,
     openrouterDisableReasoning: Boolean(openrouterDisableReasoning),
@@ -991,7 +999,7 @@ async function makeApiCall(inputData, uniqueId, customUserPrompt = null, command
       const debugContent = typeof inputData === 'string' ? inputData : JSON.stringify(inputData, null, 2);
       const label = commandName ? `/${commandName}` : customUserPrompt ? 'Custom Prompt' : 'Default Summary';
       await sendOperationMessage(operation, { action: 'appendToFloatingWindow', content:
-        `**[DEBUG MODE]**\n\n**Action:** ${label}\n**Model:** ${model}\n**Target URL:** ${resolvedApiUrl}\n**System Prompt:**\n${effectiveSystemPrompt}\n\n**Content Payload (${debugContent.length} chars):**\n\n${debugContent}\n` });
+        `**[DEBUG MODE]**\n\n**Action:** ${label}\n**Model:** ${model}\n**Target URL:** ${endpointShape(resolvedApiUrl) || '(not set or invalid)'}\n**System Prompt:**\n${effectiveSystemPrompt}\n\n**Content Payload (${debugContent.length} chars):**\n\n${debugContent}\n` });
       await sendUiRecoveryMessages(operation, null);
       return;
     }
