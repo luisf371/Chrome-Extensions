@@ -234,14 +234,3 @@ function formatStreamError(detail = {}) {
   }
   return 'The provider reported an error while streaming the response.';
 }
-
-// Expose on the global scope for both importScripts (service worker) and the
-// options page <script>. Mirrors how azure-utils.js shares its helpers.
-if (typeof self !== 'undefined') {
-  self.formatHttpError = formatHttpError;
-  self.formatNetworkError = formatNetworkError;
-  self.formatStreamError = formatStreamError;
-  self.isNetworkError = isNetworkError;
-  self.getStatusGuide = getStatusGuide;
-  self.extractProviderErrorDetail = extractProviderErrorDetail;
-}

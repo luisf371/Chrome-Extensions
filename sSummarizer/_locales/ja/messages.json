@@ -166,14 +166,6 @@
     "message": "AIを呼び出す前にYouTubeとRedditから何を収集するかを拡張機能に伝えます。",
     "description": "Step 3 description"
   },
-  "badgeWebPages": {
-    "message": "ウェブページ",
-    "description": "Web pages badge"
-  },
-  "descWebPages": {
-    "message": "標準的なウェブページを要約するための一般設定。",
-    "description": "Web pages description"
-  },
   "labelContextMenu": {
     "message": "右クリックメニューを有効化",
     "description": "Context menu label"
@@ -353,14 +345,6 @@
   "statusSaved": {
     "message": "設定が正常に保存されました！",
     "description": "Save success message"
-  },
-  "statusError": {
-    "message": "設定の保存中にエラーが発生しました",
-    "description": "Save error message"
-  },
-  "statusTestSuccess": {
-    "message": "API接続成功！",
-    "description": "Test success message"
   },
   "stepSlash": {
     "message": "クイックコマンド",

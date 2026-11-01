@@ -166,14 +166,6 @@
     "message": "Indica a la extensión qué recopilar de YouTube y Reddit antes de llamar a la IA.",
     "description": "Step 3 description"
   },
-  "badgeWebPages": {
-    "message": "Páginas web",
-    "description": "Web pages badge"
-  },
-  "descWebPages": {
-    "message": "Configuración general para resumir páginas web estándar.",
-    "description": "Web pages description"
-  },
   "labelContextMenu": {
     "message": "Habilitar menú contextual",
     "description": "Context menu label"
@@ -353,14 +345,6 @@
   "statusSaved": {
     "message": "¡Configuración guardada correctamente!",
     "description": "Save success message"
-  },
-  "statusError": {
-    "message": "Error al guardar configuración",
-    "description": "Save error message"
-  },
-  "statusTestSuccess": {
-    "message": "¡Conexión API exitosa!",
-    "description": "Test success message"
   },
   "stepSlash": {
     "message": "Comandos rápidos",

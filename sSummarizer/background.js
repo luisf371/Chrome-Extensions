@@ -1,7 +1,7 @@
 // background.js - Chrome Extension Service Worker
 // Handles URL content extraction and API communication for summarization
 
-importScripts('shared/azure-utils.js', 'shared/error-utils.js', 'shared/default-prompts.js', 'shared/reasoning-utils.js');
+importScripts('shared/azure-utils.js', 'shared/error-utils.js', 'shared/default-prompts.js');
 
 // Handle expected AbortErrors from cancelled API requests
 self.addEventListener('unhandledrejection', event => {
@@ -18,8 +18,6 @@ let abortControllers = new Map();
 let sessionOwners = new Map();
 // Accumulate full responses for history tracking
 let responseAccumulators = new Map();
-// Track heartbeat ports from content scripts while streams are active
-let heartbeatPorts = new Set();
 let streamStates = new Map();
 
 // Configuration constants
@@ -113,12 +111,11 @@ async function sendUiRecoveryMessages(operation, infoMessage) {
   if (!ownsOperation(operation) || operation.notified || operation.consumerGone) return;
   operation.notified = true;
   flushResumeOverlap(operation.uniqueId);
-  const state = streamStates.get(operation.uniqueId);
-  const assistantMessage = getPartialAssistantMessage(operation.uniqueId);
+  const assistantMessage = { role: 'assistant', content: responseAccumulators.get(operation.uniqueId) || '' };
   try {
     await sendOperationMessage(operation, { action: 'hideLoading' });
     if (infoMessage) await sendOperationMessage(operation, { action: 'appendToFloatingWindow', content: infoMessage });
-    await sendOperationMessage(operation, { action: 'chatUnlock', placeholderKey: 'placeholderFollowUp', originalContext: operation.originalContext, assistantMessage, incomplete: true, finishReason: state?.finishReason || null, outcome: state?.outcome || 'interrupted' });
+    await sendOperationMessage(operation, { action: 'chatUnlock', originalContext: operation.originalContext, assistantMessage });
   } catch (error) {
     console.log('[Background] UI recovery messaging failed:', error?.message || error);
   }
@@ -155,7 +152,6 @@ chrome.runtime.onConnect.addListener((port) => {
     return;
   }
 
-  heartbeatPorts.add(port);
   let heartbeatIdentity;
 
   port.onMessage.addListener((message) => {
@@ -174,7 +170,6 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 
   port.onDisconnect.addListener(() => {
-    heartbeatPorts.delete(port);
     const operation = abortControllers.get(heartbeatIdentity?.uniqueId);
     if (operation?.operationId === heartbeatIdentity?.operationId && operation.tabId === port.sender?.tab?.id &&
         (!operation.documentId || operation.documentId === port.sender?.documentId) && !operation.notified) {
@@ -223,60 +218,17 @@ const OpenAIAdapter = {
     return null;
   },
 
-  parseReasoning(jsonData) {
-    const reasoning = jsonData.choices?.[0]?.delta?.reasoning
-      ?? jsonData.choices?.[0]?.delta?.reasoning_content
-      ?? jsonData.choices?.[0]?.message?.reasoning
-      ?? jsonData.choices?.[0]?.message?.reasoning_content;
-    return typeof reasoning === 'string' && reasoning.length > 0 ? reasoning : null;
-  },
-
-  parseReasoningDetails(jsonData) {
-    const reasoningDetails = jsonData.choices?.[0]?.delta?.reasoning_details
-      ?? jsonData.choices?.[0]?.message?.reasoning_details;
-    return Array.isArray(reasoningDetails) && reasoningDetails.length > 0 ? reasoningDetails : null;
-  },
-
   isStreamEnd(data) {
     // OpenAI uses [DONE] signal (handled in processBuffer) or any non-null finish_reason
     return data === '[DONE]' || Boolean(data?.choices?.[0]?.finish_reason);
   }
 };
 
+// GLM uses the OpenAI wire format; only the default model and the thinking switch differ.
 const GLMAdapter = {
-  buildHeaders(apiKey) {
-    return {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey.trim()}`
-    };
-  },
-
+  ...OpenAIAdapter,
   transformRequest(messages, model, systemPrompt) {
-    const formattedMessages = [];
-    if (systemPrompt) {
-      formattedMessages.push({ role: 'system', content: systemPrompt });
-    }
-    formattedMessages.push(...messages);
-    return {
-      model: model?.trim() || 'glm-5',
-      messages: formattedMessages,
-      stream: true,
-      thinking: { type: 'disabled' }
-    };
-  },
-
-  parseStreamChunk(jsonData) {
-    if (jsonData.choices?.[0]?.delta?.content) {
-      return jsonData.choices[0].delta.content;
-    }
-    if (jsonData.choices?.[0]?.message?.content && !jsonData.choices?.[0]?.delta) {
-      return jsonData.choices[0].message.content;
-    }
-    return null;
-  },
-
-  isStreamEnd(data) {
-    return data === '[DONE]' || Boolean(data?.choices?.[0]?.finish_reason);
+    return { ...OpenAIAdapter.transformRequest(messages, model?.trim() || 'glm-5', systemPrompt), thinking: { type: 'disabled' } };
   }
 };
 
@@ -439,46 +391,11 @@ function composeSystemPrompt({ systemPrompt, slashCommandPrompt, includeTimestam
 function createStreamState(overrides = {}) {
   return {
     sawTerminal: false,
-    sawDone: false,
     errorMessage: null,
-    reasoning: '',
-    reasoning_details: [],
-    reasoningDetailsStart: 0,
     requestDiagnostics: null,
     recentEvents: [],
     resumeDeduper: null,
     ...overrides
-  };
-}
-
-function getAssistantMessagePayload(uniqueId, fullResponse) {
-  const streamState = streamStates.get(uniqueId);
-  const assistantMessage = {
-    role: 'assistant',
-    content: fullResponse
-  };
-
-  if (streamState?.reasoning) {
-    assistantMessage.reasoning = streamState.reasoning;
-  }
-
-  if (Array.isArray(streamState?.reasoning_details) && streamState.reasoning_details.length > 0) {
-    assistantMessage.reasoning_details = streamState.reasoning_details;
-  }
-
-  return assistantMessage;
-}
-
-function summarizeMessageForDiagnostics(message) {
-  const content = message?.content;
-  return {
-    role: message?.role || 'unknown',
-    contentType: Array.isArray(content) ? 'array' : typeof content,
-    contentLength: typeof content === 'string' ? content.length : Array.isArray(content) ? content.length : 0,
-    hasReasoning: typeof message?.reasoning === 'string' && message.reasoning.length > 0,
-    reasoningLength: typeof message?.reasoning === 'string' ? message.reasoning.length : 0,
-    reasoningDetailsCount: Array.isArray(message?.reasoning_details) ? message.reasoning_details.length : 0,
-    toolCallCount: Array.isArray(message?.tool_calls) ? message.tool_calls.length : 0
   };
 }
 
@@ -504,7 +421,7 @@ function buildRequestDiagnostics({ uniqueId, providerKind, model, fetchUrl, requ
     requestBodyKeys: Object.keys(requestBody || {}),
     reasoningConfig: requestBody?.reasoning || null,
     messageCount: Array.isArray(messages) ? messages.length : 0,
-    messageSummary: Array.isArray(messages) ? messages.map(summarizeMessageForDiagnostics) : []
+    messageSummary: Array.isArray(messages) ? messages.map(({ role, content }) => ({ role, contentLength: content.length })) : []
   };
 }
 
@@ -526,17 +443,8 @@ function logDiagnostics(label, details) {
   console.log(`[sSummarizer Diagnostics] ${label}`, details);
 }
 
-function cloneReasoningDetails(reasoningDetails) {
-  return Array.isArray(reasoningDetails) ? reasoningDetails.map((detail) => ({ ...detail })) : [];
-}
-
 function buildContinuationRetryPrompt() {
   return 'Continue exactly from where you stopped. Do not restart, summarize, or repeat prior text unless needed to finish the interrupted sentence. Continue the existing answer only.';
-}
-
-function getPartialAssistantMessage(uniqueId) {
-  const fullResponse = responseAccumulators.get(uniqueId) || '';
-  return getAssistantMessagePayload(uniqueId, fullResponse);
 }
 
 // Transient unless a deterministic client error; null/string codes count as transient.
@@ -581,16 +489,12 @@ function recordFinishReason(state, data) {
     data?.candidates?.[0]?.finishReason ?? data?.promptFeedback?.blockReason;
   if (!reason) return;
   state.finishReason = reason;
-  if (['stop', 'STOP', 'end_turn', 'stop_sequence'].includes(reason)) {
-    state.outcome = 'complete';
-  } else if (['length', 'max_tokens', 'MAX_TOKENS', 'model_context_window_exceeded'].includes(reason)) {
-    state.outcome = 'truncated';
+  if (['stop', 'STOP', 'end_turn', 'stop_sequence'].includes(reason)) return;
+  if (['length', 'max_tokens', 'MAX_TOKENS', 'model_context_window_exceeded'].includes(reason)) {
     state.errorMessage = `The provider stopped at its output or context limit (${reason}). The answer is incomplete; you can ask a follow-up to continue.`;
   } else if (data?.promptFeedback?.blockReason || ['content_filter', 'refusal', 'SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT'].includes(reason)) {
-    state.outcome = 'blocked';
     state.errorMessage = `The provider blocked this response (${reason}).`;
   } else {
-    state.outcome = 'failed';
     state.errorMessage = `The provider ended the response with ${reason}. The answer may be incomplete.`;
   }
 }
@@ -599,11 +503,7 @@ function validFollowUpMessages(messages) {
   return Array.isArray(messages) && messages.length > 0 &&
     messages[messages.length - 1]?.role === 'user' &&
     messages.every(message => message && ['user', 'assistant'].includes(message.role) &&
-      typeof message.content === 'string' &&
-      (message.reasoning === undefined || typeof message.reasoning === 'string') &&
-      (message.reasoning_details === undefined || (Array.isArray(message.reasoning_details) &&
-        message.reasoning_details.every(detail => detail && typeof detail === 'object' && !Array.isArray(detail) &&
-          typeof detail.type === 'string'))));
+      typeof message.content === 'string');
 }
 
 // ===== END PROVIDER ADAPTERS =====
@@ -877,7 +777,7 @@ async function runIconClick(tab, directTextContent, customPrompt, commandName) {
   tabIdMap.set(uniqueId, tab.id);
   try {
     const injection = await awaitOperation(operation, chrome.scripting.executeScript({
-      target: { tabId: tab.id }, files: ['shared/reasoning-utils.js', 'content.js']
+      target: { tabId: tab.id }, files: ['content.js']
     }));
     assertOperation(operation);
     operation.documentId = injection?.[0]?.documentId || null;
@@ -960,9 +860,6 @@ async function sendMessageSafely(tabId, message, operation = null) {
   });
 }
 
-// Note: YouTube transcript fetching is now handled entirely by the content script
-// using the same approach as the Python youtube-transcript-api implementation
-
 async function makeApiCall(inputData, uniqueId, customUserPrompt = null, commandName = null, options = {}) {
   const tabId = tabIdMap.get(uniqueId);
   if (tabId == null) return;
@@ -1023,8 +920,8 @@ async function makeApiCall(inputData, uniqueId, customUserPrompt = null, command
     for (let attempt = 0; ; attempt++) {
       assertOperation(operation);
       const state = streamStates.get(uniqueId);
-      // Provider boundary: drop local-only metadata (partial reasoning poisons follow-ups) and
-      // merge same-role turns (strict providers reject [user, user] after a failed answer).
+      // Provider boundary: send only role/content and merge same-role turns
+      // (strict providers reject [user, user] after a failed answer).
       const providerMessages = messages.reduce((out, { role, content }) => {
         const last = out.at(-1);
         if (last?.role === role) last.content += `\n\n${content}`;
@@ -1105,7 +1002,7 @@ async function makeApiCall(inputData, uniqueId, customUserPrompt = null, command
         operation.notified = true;
         await sendOperationMessage(operation, {
           action: 'streamEnd', fullResponse, originalContext: operation.originalContext,
-          assistantMessage: getAssistantMessagePayload(uniqueId, fullResponse), finishReason: state.finishReason || null, outcome: 'complete'
+          assistantMessage: { role: 'assistant', content: fullResponse }
         });
         await sendOperationMessage(operation, { action: 'hideLoading' });
         break;
@@ -1128,8 +1025,6 @@ async function makeApiCall(inputData, uniqueId, customUserPrompt = null, command
         : baseMessages;
       // Keep one operation and the same effective system/slash prompt throughout backoff.
       streamStates.set(uniqueId, createStreamState({
-        reasoning: state.reasoning, reasoning_details: cloneReasoningDetails(state.reasoning_details),
-        reasoningDetailsStart: state.reasoning_details.length,
         // ponytail: dedupe checks only the last 4096 characters; use a prefix table for larger overlaps.
         resumeDeduper: resumed ? { active: true, existingText: partialContent.slice(-4096), pending: '' } : null
       }));
@@ -1175,7 +1070,7 @@ async function handleApiError(uniqueId, message, operation = abortControllers.ge
 function processBuffer(buffer, uniqueId, adapter) {
   const operation = abortControllers.get(uniqueId);
   const state = streamStates.get(uniqueId);
-  if (!operation || operation.cancelled || !state) return { buffer: '', shouldStop: true, stopReason: 'cancelled' };
+  if (!operation || operation.cancelled || !state) return { buffer: '', shouldStop: true };
   state.sseData ||= [];
   if (state.skipNextLf && buffer.length) {
     if (buffer[0] === '\n') buffer = buffer.slice(1);
@@ -1194,14 +1089,13 @@ function processBuffer(buffer, uniqueId, adapter) {
       state.sseData = [];
       if (!json) continue;
       if (json === '[DONE]') {
-        state.sawDone = true;
         state.sawTerminal = true;
         appendStreamDiagnostic(uniqueId, { type: 'done' });
       } else {
         const result = handleJsonLine(json, uniqueId, adapter);
-        if (result?.errorMessage) return { buffer: '', shouldStop: true, stopReason: 'error', ...result };
+        if (result?.errorMessage) return { buffer: '', shouldStop: true, ...result };
       }
-      if (state.sawTerminal) return { buffer: '', shouldStop: true, stopReason: 'terminal', errorMessage: state.errorMessage };
+      if (state.sawTerminal) return { buffer: '', shouldStop: true, errorMessage: state.errorMessage };
     } else if (line === 'data' || line.startsWith('data:')) {
       state.sseData.push(line === 'data' ? '' : line.slice(5).replace(/^ /, ''));
     }
@@ -1219,7 +1113,6 @@ function handleJsonLine(jsonLine, uniqueId, adapter) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Expected a provider event object');
     if (data.error) {
       const code = data.error.code ?? data.error.type ?? null;
-      state.outcome = 'failed';
       state.sawTerminal = true;
       state.errorMessage = formatStreamError({
         message: data.error.message || 'The provider returned a stream error.',
@@ -1236,25 +1129,11 @@ function handleJsonLine(jsonLine, uniqueId, adapter) {
     }
     const rawContent = adapter.parseStreamChunk(data);
     if (rawContent != null && typeof rawContent !== 'string') throw new Error('Expected a text delta');
-    const reasoning = adapter.parseReasoning?.(data);
-    const details = adapter.parseReasoningDetails?.(data);
     appendResponseChunk(uniqueId, applyResumeOverlapDedupe(uniqueId, rawContent));
-    if (reasoning) state.reasoning += reasoning;
-    if (details) mergeReasoningDetails(state.reasoning_details, details, state.reasoningDetailsStart);
-    // Carry only new fragments; full snapshots here would make message traffic quadratic.
-    if (reasoning || details?.length) {
-      void sendOperationMessage(operation, { action: 'appendToFloatingWindow', isDelta: true, content: '',
-        reasoningDelta: { ...(reasoning ? { reasoning } : {}), ...(details?.length ? { reasoning_details: details } : {}) },
-        reasoningDetailsStart: state.reasoningDetailsStart }).catch(() => {});
-    }
     recordFinishReason(state, data);
-    appendStreamDiagnostic(uniqueId, {
-      type: 'chunk', finishReason: state.finishReason || null, contentLength: rawContent?.length || 0,
-      reasoningLength: reasoning?.length || 0, reasoningDetailsCount: details?.length || 0
-    });
+    appendStreamDiagnostic(uniqueId, { type: 'chunk', finishReason: state.finishReason || null, contentLength: rawContent?.length || 0 });
     if (adapter.isStreamEnd(data)) state.sawTerminal = true;
   } catch (error) {
-    state.outcome = 'protocol_error';
     state.errorMessage = `Invalid provider stream data: ${error.message}. The answer may be incomplete.`;
     appendStreamDiagnostic(uniqueId, { type: 'parse-failure', message: error.message });
     return { errorMessage: state.errorMessage };

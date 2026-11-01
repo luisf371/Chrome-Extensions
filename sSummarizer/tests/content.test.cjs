@@ -80,7 +80,6 @@ function harness({ storage, sendError, sendResponse = { success: true }, command
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
     requestAnimationFrame: callback => callback()
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../shared/reasoning-utils.js'), 'utf8'), context);
   // Observe the real closure without adding test exports to production.
   vm.runInContext(source.replace(/\}\)\(\);\s*$/, `globalThis.state = {
     chatHistories, contentBuffers, activeStreams, floatingWindows
@@ -152,23 +151,20 @@ test('untrusted click and every Enter route cannot submit; trusted click, keyboa
   }
 });
 
-test('initial and follow-up interruptions retain source, partial text and reasoning without diagnostics', async () => {
+test('initial and follow-up interruptions retain source and partial text', async () => {
   const h = harness();
   await h.mount();
   h.start();
   h.message({ action: 'appendToFloatingWindow', content: 'Partial summary', isDelta: true });
   h.message({ action: 'appendToFloatingWindow', content: '\n[Error] stream failed' });
-  h.message({ action: 'chatUnlock', incomplete: true, assistantMessage: {
-    role: 'assistant', content: 'Partial summary', reasoning: 'thinking', reasoning_details: [{ type: 'reasoning.summary', summary: 'trace' }]
-  } });
+  h.message({ action: 'chatUnlock', assistantMessage: { role: 'assistant', content: 'Partial summary' } });
   h.node('chat-input').value = 'Continue';
   h.node('chat-send').fire('click');
-  assert.deepEqual(h.sent[0].messages.map(({ role, content }) => ({ role, content })), [
+  assert.deepEqual(h.sent[0].messages, [
     { role: 'user', content: 'Summarize this source: ARTICLE' },
     { role: 'assistant', content: 'Partial summary' },
     { role: 'user', content: 'Continue' }
   ]);
-  assert.equal(h.sent[0].messages[1].reasoning, 'thinking');
   const operationId = h.sent[0].operationId;
   h.start(operationId);
   h.message({ action: 'appendToFloatingWindow', operationId, content: 'More partial', isDelta: true });
@@ -185,17 +181,16 @@ test('terminal messages finalize once and stale operation messages cannot modify
   await h.mount();
   h.start();
   h.message({ action: 'appendToFloatingWindow', content: 'Draft', isDelta: true });
-  const terminal = { action: 'streamEnd', fullResponse: 'Final', assistantMessage: { content: 'Final', reasoning: 'preserved' } };
+  const terminal = { action: 'streamEnd', fullResponse: 'Final', assistantMessage: { content: 'Final' } };
   h.message(terminal);
   h.message(terminal);
   assert.equal(h.context.state.chatHistories.get('window').length, 2);
   assert.equal(h.context.state.chatHistories.get('window')[0].content, 'Summarize this source: ARTICLE');
   assert.equal(h.context.state.chatHistories.get('window')[1].content, 'Final');
-  assert.equal(h.context.state.chatHistories.get('window')[1].reasoning, 'preserved');
   h.node('chat-input').value = 'Follow-up';
   h.node('chat-send').fire('click');
   const buffer = h.context.state.contentBuffers.get('window');
-  for (const action of ['streamStart', 'appendToFloatingWindow', 'showLoading', 'hideLoading', 'streamEnd', 'chatUnlock']) {
+  for (const action of ['streamStart', 'appendToFloatingWindow', 'hideLoading', 'streamEnd', 'chatUnlock']) {
     h.message({ action, content: 'STALE', isDelta: true, fullResponse: 'STALE' });
   }
   assert.equal(h.context.state.contentBuffers.get('window'), buffer);
@@ -268,46 +263,6 @@ test('trusted follow-ups work on HTTP pages without crypto.randomUUID', async ()
   h.node('chat-input').fire('keydown', { key: 'Enter' });
   assert.equal(h.sent.length, 2);
   assert.notEqual(h.sent[1].operationId, h.sent[0].operationId);
-});
-
-test('reasoning deltas retain signed attempt boundaries on disconnect and authoritative completion', async () => {
-  for (const ending of ['disconnect', 'streamEnd', 'chatUnlock']) {
-    const h = harness();
-    await h.mount();
-    h.start();
-    const common = { type: 'reasoning.text', id: null, index: 0 };
-    const send = (reasoningDetailsStart, reasoning, ...details) => h.message({
-      action: 'appendToFloatingWindow', content: '', isDelta: true, reasoningDetailsStart,
-      reasoningDelta: { reasoning, reasoning_details: details }
-    });
-    send(0, 'First ', { ...common, text: 'First ' });
-    send(0, 'thought.', { ...common, text: 'thought.' });
-    send(0, '', { ...common, signature: 'first-', format: 'claude' });
-    send(0, '', { ...common, signature: 'signature' });
-    send(1, 'Second ', { ...common, text: 'Second ', format: 'claude' });
-    send(1, 'thought.', { ...common, text: 'thought.' });
-    send(1, '', { ...common, signature: 'second-' }, { ...common, signature: 'signature' });
-    const encrypted = [
-      { type: 'reasoning.encrypted', data: 'opaque-a', index: 0 },
-      { type: 'reasoning.encrypted', data: 'opaque-b', index: 0 }
-    ];
-    send(1, '', ...encrypted);
-    h.message({ action: 'appendToFloatingWindow', content: 'Partial answer', isDelta: true });
-    const expected = {
-      role: 'assistant', content: 'Partial answer', reasoning: 'First thought.Second thought.',
-      reasoning_details: [
-        { ...common, format: 'claude', text: 'First thought.', signature: 'first-signature' },
-        { ...common, format: 'claude', text: 'Second thought.', signature: 'second-signature' }, ...encrypted
-      ]
-    };
-    assert.deepEqual(plain(h.context.state.chatHistories.get('window')[1]), expected, 'metadata is complete before terminal');
-    if (ending === 'disconnect') h.ports.at(-1).disconnect();
-    else h.message({ action: ending, assistantMessage: expected });
-    h.node('chat-input').value = 'Continue';
-    h.node('chat-send').fire('click');
-    assert.deepEqual(h.sent[0].messages[1], expected, `${ending} keeps exact reasoning without duplication`);
-    assert.equal(h.sent[0].messages.filter(message => message.role === 'assistant').length, 1);
-  }
 });
 
 function markdownConverter() {

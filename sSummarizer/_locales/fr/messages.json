@@ -166,14 +166,6 @@
     "message": "Indiquez à l'extension ce qu'elle doit collecter de YouTube et Reddit avant d'appeler l'IA.",
     "description": "Step 3 description"
   },
-  "badgeWebPages": {
-    "message": "Pages web",
-    "description": "Web pages badge"
-  },
-  "descWebPages": {
-    "message": "Paramètres généraux pour résumer les pages web standard.",
-    "description": "Web pages description"
-  },
   "labelContextMenu": {
     "message": "Activer le menu contextuel",
     "description": "Context menu label"
@@ -353,14 +345,6 @@
   "statusSaved": {
     "message": "Paramètres enregistrés avec succès !",
     "description": "Save success message"
-  },
-  "statusError": {
-    "message": "Erreur lors de l'enregistrement des paramètres",
-    "description": "Save error message"
-  },
-  "statusTestSuccess": {
-    "message": "Connexion API réussie !",
-    "description": "Test success message"
   },
   "stepSlash": {
     "message": "Commandes rapides",

@@ -69,12 +69,6 @@ async function extractYouTubeCaptions(operationId) {
  */
 function extractVideoIdFromUrl(url) {
   const patterns = [
-    /// orig working
-    // /[?&]v=([^&]+)/,
-    // /\/embed\/([^?&]+)/,
-    // /\/watch\/([^?&]+)/,
-    // /youtu\.be\/([^?&]+)/
-    // gpt improved
     /[?&]v=([a-zA-Z0-9_-]{11})/,
     /\/embed\/([a-zA-Z0-9_-]{11})/,
     /\/watch\/([a-zA-Z0-9_-]{11})/,
@@ -298,13 +292,6 @@ async function parseYouTubeCaptionXML(xmlText) {
         fullTranscript = snippets.map(s => s.text).join(' ');
     }
 
-//    // Append timestamp info
-//    const subtitleInfo = `
-//
-//- - - - - - - - - - - - - -
-//Input contains timestamps: ${includeTimestamps}`;
-//    fullTranscript += subtitleInfo;
-
     return fullTranscript;
     
   } catch (error) {
@@ -458,7 +445,6 @@ async function extractRedditThread(operationId) {
 
     // Handle Sort Logic
     let doc = document;
-    let isFetched = false;
 
     if (sortType !== 'current') {
         const url = new URL(window.location.href);
@@ -476,7 +462,6 @@ async function extractRedditThread(operationId) {
                      const html = await response.text();
                      const parser = new DOMParser();
                      doc = parser.parseFromString(html, 'text/html');
-                     isFetched = true;
                  } else {
                      console.warn('[Reddit Extractor] Failed to fetch sorted page, using current.');
                  }
