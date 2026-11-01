@@ -5,12 +5,15 @@ let scanState = {
   mode: null,      // 'broken' or 'duplicates'
   total: 0,
   currentIndex: 0, // Pointer for resume capability
-  queue: [],       // Array of { id, title, url, path } to be checked
   broken: [],      // Array of { id, title, url, status, path }
   duplicates: {},  // Object map: url -> Array of { id, title, path }
   lastScanDateBroken: null,
   lastScanDateDuplicates: null
 };
+
+// Array of { id, title, url, path } to be checked. Saved once per scan under
+// its own 'scanQueue' key: rewriting it with every checkpoint filled storage.
+let queue = [];
 
 // Runtime flag to prevent double-processing in the same SW instance
 let isProcessing = false;
@@ -20,12 +23,17 @@ let stateReadyResolve;
 const stateReady = new Promise(resolve => stateReadyResolve = resolve);
 
 // Initialize state from storage
-chrome.storage.local.get(['scanState'], (result) => {
+chrome.storage.local.get(['scanState', 'scanQueue'], (result) => {
   try {
     if (result.scanState) {
       // Merge saved state with defaults to ensure new fields exist
-      scanState = { ...scanState, ...result.scanState };
-      
+      const { queue: legacyQueue, ...savedState } = result.scanState;
+      scanState = { ...scanState, ...savedState };
+      queue = result.scanQueue || legacyQueue || [];
+      // Upgrade from 1.3 and earlier, which kept the queue inside scanState:
+      // move it to its own key so a paused scan can still be resumed.
+      if (legacyQueue) chrome.storage.local.set({ scanState, scanQueue: queue });
+
       // If we were scanning, we might want to auto-resume or just reset to paused.
       // For now, let's just load it.
     }
@@ -49,61 +57,58 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
-// Listen for messages
+// Listen for messages. Every handler waits for the saved state to load: after
+// the service worker restarts, acting on the empty defaults would save them
+// over the stored scan results.
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  stateReady.then(() => handleMessage(request)).then(sendResponse);
+  return true; // Async response
+});
+
+async function handleMessage(request) {
   if (request.action === 'startBrokenScan') {
     startScan('broken');
-    sendResponse({ started: true });
+    return { started: true };
   } else if (request.action === 'startDuplicateScan') {
     startScan('duplicates');
-    sendResponse({ started: true });
+    return { started: true };
   } else if (request.action === 'startSort') {
-    startSort().then(() => sendResponse({ success: true }));
-    return true; // Async response
+    return { success: await startSort() };
   } else if (request.action === 'resumeScan') {
     resumeScan();
-    sendResponse({ resumed: true });
+    return { resumed: true };
   } else if (request.action === 'pauseScan') {
     scanState.isScanning = false;
-    chrome.storage.local.set({ scanState }).then(() => {
-      sendResponse({ paused: true });
-    });
-    return true; // Keep channel open
+    await chrome.storage.local.set({ scanState });
+    return { paused: true };
   } else if (request.action === 'cancelScan') {
-    cancelScan().then(() => sendResponse({ cancelled: true }));
-    return true;
+    await cancelScan();
+    return { cancelled: true };
   } else if (request.action === 'clearReport') {
-    clearReport().then(() => sendResponse({ cleared: true }));
-    return true;
+    await clearReport();
+    return { cleared: true };
   } else if (request.action === 'getStatus') {
-    // Wait for init to complete before replying
-    stateReady.then(() => {
-      const safeState = {
-        isScanning: scanState.isScanning,
-        mode: scanState.mode,
-        total: scanState.queue ? scanState.queue.length : 0,
-        checked: scanState.currentIndex,
-        broken: scanState.broken,
-        duplicates: scanState.duplicates,
-        lastScanDateBroken: scanState.lastScanDateBroken,
-        lastScanDateDuplicates: scanState.lastScanDateDuplicates
-      };
-      sendResponse(safeState);
-    });
-    return true; // Keep channel open
+    return {
+      isScanning: scanState.isScanning,
+      mode: scanState.mode,
+      total: queue.length,
+      checked: scanState.currentIndex,
+      broken: scanState.broken,
+      duplicates: scanState.duplicates,
+      lastScanDateBroken: scanState.lastScanDateBroken,
+      lastScanDateDuplicates: scanState.lastScanDateDuplicates
+    };
   } else if (request.action === 'openReport') {
     chrome.tabs.create({ url: 'report.html' });
   } else if (request.action === 'deleteBookmarks') {
-    deleteBookmarks(request.ids).then((results) => sendResponse(results));
-    return true; 
+    return deleteBookmarks(request.ids);
   } else if (request.action === 'recheckBookmarks') {
-    recheckBookmarks(request.ids).then((results) => sendResponse(results));
-    return true;
+    return recheckBookmarks(request.ids);
   } else if (request.action === 'ignoreBookmarks') {
-    ignoreBookmarks(request.ids).then(() => sendResponse({ success: true }));
-    return true;
+    await ignoreBookmarks(request.ids);
+    return { success: true };
   }
-});
+}
 
 // --- Core Scanning Logic ---
 
@@ -144,7 +149,7 @@ async function startScan(mode) {
   scanState.mode = mode;
   scanState.total = 0;
   scanState.currentIndex = 0;
-  scanState.queue = [];
+  queue = [];
   if (mode === 'broken') {
     scanState.broken = [];
     scanState.lastScanDateBroken = null;
@@ -152,7 +157,7 @@ async function startScan(mode) {
     scanState.duplicates = {};
     scanState.lastScanDateDuplicates = null;
   }
-  await chrome.storage.local.set({ scanState });
+  await chrome.storage.local.set({ scanState, scanQueue: queue });
 
   // 1. Get Settings
   const settings = await chrome.storage.local.get(['scanTimeout', 'autoSort', 'sortScope']);
@@ -172,11 +177,11 @@ async function startScan(mode) {
     // `total` reflects what is actually checked — ftp:/file:/chrome:/javascript:
     // bookmarks were previously queued and counted but silently never checked.
     if (mode === 'broken') {
-      scanState.queue = scanState.queue.filter(item => /^https?:\/\//i.test(item.url));
+      queue = queue.filter(item => /^https?:\/\//i.test(item.url));
     }
 
-    scanState.total = scanState.queue.length;
-    await chrome.storage.local.set({ scanState });
+    scanState.total = queue.length;
+    await chrome.storage.local.set({ scanState, scanQueue: queue });
 
     // 3. Create the keep-alive alarm BEFORE the long-running auto-sort, so a
     // service-worker termination mid-sort can still resume the scan.
@@ -200,7 +205,7 @@ async function startScan(mode) {
 
 function resumeScan() {
   if (isProcessing) return; // Already running locally
-  if (scanState.currentIndex >= scanState.queue.length) return; // Already done
+  if (scanState.currentIndex >= queue.length) return; // Already done
 
   scanState.isScanning = true;
   chrome.storage.local.set({ scanState }); 
@@ -217,14 +222,14 @@ async function processQueue() {
 
   try {
     // Loop from currentIndex to end
-    while (scanState.currentIndex < scanState.queue.length) {
+    while (scanState.currentIndex < queue.length) {
       if (!scanState.isScanning) break; // Paused/Stopped by user
 
-      const item = scanState.queue[scanState.currentIndex];
-      
+      const item = queue[scanState.currentIndex];
+
       if (scanState.mode === 'duplicates') {
         // 1. Check Duplicates (key on a normalized URL so trivial differences
-        // such as a trailing slash or #fragment still group as duplicates).
+        // such as a trailing slash still group as duplicates).
         const dupKey = normalizeUrl(item.url);
         if (scanState.duplicates[dupKey]) {
           scanState.duplicates[dupKey].push({
@@ -246,7 +251,10 @@ async function processQueue() {
             // Use stored timeout or default
             const timeout = scanState.timeout || 5000;
             const status = await checkUrl(item.url, timeout);
-            if (status !== 200) {
+            // Offline: stop without advancing; the keep-alive alarm retries
+            // this item every 30 s until the connection is back.
+            if (status === 'Offline') break;
+            if (isBroken(status)) {
               scanState.broken.push({
                 id: item.id,
                 title: item.title,
@@ -270,8 +278,9 @@ async function processQueue() {
       // Advance
       scanState.currentIndex++;
 
-      // Checkpoint: Every 20 items
-      if (scanState.currentIndex % 20 === 0) {
+      // Checkpoint every 20 items. Duplicate scans never await, so they finish
+      // in one go; checkpointing their growing map only cost storage writes.
+      if (scanState.mode === 'broken' && scanState.currentIndex % 20 === 0) {
         await chrome.storage.local.set({ scanState });
       }
     }
@@ -281,7 +290,7 @@ async function processQueue() {
     isProcessing = false;
     
     // If finished
-    if (scanState.currentIndex >= scanState.queue.length && scanState.isScanning) {
+    if (scanState.currentIndex >= queue.length && scanState.isScanning) {
       completeScan();
     } else if (!scanState.isScanning) {
         // Paused manually
@@ -292,7 +301,7 @@ async function processQueue() {
 
 async function cancelScan() {
   scanState.isScanning = false;
-  scanState.queue = [];
+  queue = [];
   scanState.total = 0;
   scanState.currentIndex = 0;
   scanState.mode = null;
@@ -300,8 +309,8 @@ async function cancelScan() {
   // But we might want to clear them if "Cancel" implies "Abort and discard".
   // However, usually in scanners you want to keep what you found.
   // The 'clearReport' function handles clearing data.
-  
-  await chrome.storage.local.set({ scanState });
+
+  await chrome.storage.local.set({ scanState, scanQueue: queue });
   chrome.alarms.clear('scanKeepAlive');
 }
 
@@ -376,7 +385,7 @@ function buildQueue(node, path = []) {
       buildQueue(child, newPath);
     }
   } else if (node.url) {
-    scanState.queue.push({
+    queue.push({
       id: node.id,
       title: node.title,
       url: node.url,
@@ -386,16 +395,15 @@ function buildQueue(node, path = []) {
 }
 
 // Normalize a URL for duplicate detection: lowercase scheme/host (URL does
-// this), drop the #fragment, and ignore a single trailing slash so that e.g.
-// "https://example.com", "https://example.com/" and "https://example.com/#x"
-// are treated as the same bookmark. Query strings are preserved.
+// this) and ignore a single trailing slash so that e.g. "https://example.com"
+// and "https://example.com/" are treated as the same bookmark. Query strings
+// and #fragments are kept: web apps route on them (Gmail #inbox vs #label/Work).
 function normalizeUrl(url) {
   try {
     const u = new URL(url);
-    u.hash = '';
     let path = u.pathname;
     if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
-    return `${u.protocol}//${u.host}${path}${u.search}`;
+    return `${u.protocol}//${u.host}${path}${u.search}${u.hash}`;
   } catch (e) {
     return url;
   }
@@ -436,11 +444,20 @@ async function checkUrl(url, timeout = 5000) {
     return response.ok ? 200 : response.status;
   } catch (e) {
     clearTimeout(id);
+    // A dropped connection says nothing about the link; the caller retries.
+    if (!navigator.onLine) return 'Offline';
     if (e.name === 'AbortError') {
       return 'Timeout';
     }
     return 'DNS Error';
   }
+}
+
+// Only definitive failures are listed (and offered for deletion). Auth walls
+// (401/403), rate limits (429), server errors (5xx) and timeouts are usually
+// temporary or need a login, so those links are treated as alive.
+function isBroken(status) {
+  return status === 404 || status === 410 || status === 'DNS Error';
 }
 
 // --- CRUD Operations ---
@@ -456,7 +473,7 @@ async function recheckBookmarks(ids) {
         scanState.broken = scanState.broken.filter(b => b.id !== item.id);
         results.fixed.push(item.id);
       } else {
-        item.status = status;
+        if (status !== 'Offline') item.status = status;
         results.stillBroken.push(item.id);
       }
     } catch (err) {
@@ -494,7 +511,7 @@ async function deleteBookmarks(ids) {
   return results;
 }
 
-chrome.bookmarks.onRemoved.addListener((id, removeInfo) => {
+chrome.bookmarks.onRemoved.addListener((id) => stateReady.then(() => {
   let stateChanged = false;
   const initialBrokenCount = scanState.broken.length;
   scanState.broken = scanState.broken.filter(b => b.id !== id);
@@ -509,7 +526,7 @@ chrome.bookmarks.onRemoved.addListener((id, removeInfo) => {
     }
   }
   if (stateChanged) chrome.storage.local.set({ scanState });
-});
+}));
 
 // --- Lifecycle Handlers ---
 
