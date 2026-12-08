@@ -166,14 +166,6 @@
     "message": "告诉扩展程序在调用AI之前从YouTube和Reddit收集什么内容。",
     "description": "Step 3 description"
   },
-  "badgeWebPages": {
-    "message": "网页",
-    "description": "Web pages badge"
-  },
-  "descWebPages": {
-    "message": "总结标准网页的常规设置。",
-    "description": "Web pages description"
-  },
   "labelContextMenu": {
     "message": "启用右键菜单",
     "description": "Context menu label"
@@ -353,14 +345,6 @@
   "statusSaved": {
     "message": "设置保存成功！",
     "description": "Save success message"
-  },
-  "statusError": {
-    "message": "保存设置时出错",
-    "description": "Save error message"
-  },
-  "statusTestSuccess": {
-    "message": "API连接成功！",
-    "description": "Test success message"
   },
   "stepSlash": {
     "message": "快捷命令",

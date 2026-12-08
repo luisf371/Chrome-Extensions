@@ -120,56 +120,48 @@ document.addEventListener('DOMContentLoaded', function () {
 
   const PROVIDER_PRESETS = {
     openai: {
-      label: 'OpenAI',
       url: 'https://api.openai.com/v1/chat/completions',
       placeholder: 'https://api.openai.com/v1/chat',
       enforceSuffix: '/completions',
       modelHint: 'gpt-5.2'
     },
     azure: {
-      label: 'Azure OpenAI',
       url: 'https://{resource}.openai.azure.com/openai/deployments/{deployment}/chat/completions?api-version=2025-04-01-preview',
       placeholder: 'https://your-resource.openai.azure.com/...',
       enforceSuffix: '',
       modelHint: '{deployment-name}'
     },
     groq: {
-      label: 'Groq',
       url: 'https://api.groq.com/openai/v1/chat/completions',
       placeholder: 'https://api.groq.com/openai/v1/chat',
       enforceSuffix: '/completions',
       modelHint: 'openai/gpt-oss-120b'
     },
     perplexity: {
-      label: 'Perplexity',
       url: 'https://api.perplexity.ai/chat/completions',
       placeholder: 'https://api.perplexity.ai/chat',
       enforceSuffix: '/completions',
       modelHint: 'sonar'
     },
     glm: {
-      label: 'GLM (Coding Plan)',
       url: 'https://api.z.ai/api/coding/paas/v4/chat/completions',
       placeholder: 'https://api.z.ai/api/coding/paas/v4/chat',
       enforceSuffix: '/completions',
       modelHint: 'glm-5'
     },
     anthropic: {
-      label: 'Anthropic Claude',
       url: 'https://api.anthropic.com/v1/messages',
       placeholder: 'https://api.anthropic.com/v1/messages',
       enforceSuffix: '',
       modelHint: 'claude-sonnet-4-6'
     },
     gemini: {
-      label: 'Google Gemini',
       url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',
       placeholder: 'https://generativelanguage.googleapis.com/...',
       enforceSuffix: '',
       modelHint: 'gemini-flash-latest'
     },
     openrouter: {
-      label: 'OpenRouter',
       url: 'https://openrouter.ai/api/v1/chat/completions',
       placeholder: 'https://openrouter.ai/api/v1/chat',
       enforceSuffix: '/completions',
@@ -211,15 +203,12 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   function getEnforceSuffixForSelection(apiProvider) {
-    const providerKind = (apiProvider || 'openai').toLowerCase();
-    const completionSuffixProviders = new Set(['openai', 'groq', 'perplexity', 'openrouter', 'glm']);
-    return completionSuffixProviders.has(providerKind) ? '/completions' : '';
+    return PROVIDER_PRESETS[(apiProvider || 'openai').toLowerCase()]?.enforceSuffix || '';
   }
 
   function buildTestConnectionRequest(values) {
     const { apiProvider, apiUrl, apiKey, model, openrouterDisableReasoning } = values;
     const providerKind = (apiProvider || 'openai').toLowerCase();
-    const provider = providerKind;
     const trimmedModel = model?.trim();
     const userMessage = 'Reply with 1';
     const resolvedApiUrl = getResolvedApiUrl(values);
@@ -247,19 +236,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (providerKind === 'gemini') {
       const geminiModel = (trimmedModel || '').replace(/^models\//, '') || 'gemini-flash-latest';
-      const fetchUrl = provider === 'gemini'
-        ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`
-        : resolvedApiUrl;
-
-      const headers = provider === 'gemini'
-        ? { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }
-        : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
-
       return {
-        fetchUrl,
+        fetchUrl: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
         fetchOptions: {
           method: 'POST',
-          headers,
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: userMessage }] }]
           })
@@ -437,17 +418,9 @@ document.addEventListener('DOMContentLoaded', function () {
   function setupProviderSelector() {
     if (!apiProviderSelect || !apiUrlInput) return;
 
-    function syncEnforceSuffix() {
-      apiUrlInput.dataset.enforceSuffix = getEnforceSuffixForSelection(apiProviderSelect?.value);
-    }
-
     applyProviderPreset({ shouldResetUrl: !apiUrlInput.value });
-    syncEnforceSuffix();
 
-    apiProviderSelect.addEventListener('change', () => {
-      applyProviderPreset({ shouldResetUrl: true });
-      syncEnforceSuffix();
-    });
+    apiProviderSelect.addEventListener('change', () => applyProviderPreset({ shouldResetUrl: true }));
     apiUrlInput.addEventListener('blur', enforceProviderSuffix);
     [azureResourceInput, azureDeploymentInput, azureApiVersionInput].forEach((field) => {
       if (!field) return;
@@ -606,8 +579,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
   function validateModel(model) {
 
-    const modelInput = document.getElementById('model');
-
     if (!model) { setFieldError(modelInput, 'Model Name is required'); return false; }
 
     if (model.length > 100) { setFieldError(modelInput, 'Model name is too long'); return false; }
@@ -702,13 +673,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     showStatus('Saving settings...', 'info');
 
-    chrome.storage.local.set({
-
-      ...currentValues,
-      systemPrompt: currentValues.systemPrompt,
-      timestampPrompt: currentValues.timestampPrompt
-
-    }, function () {
+    chrome.storage.local.set(currentValues, function () {
 
       saveButton.disabled = false;
 
@@ -949,7 +914,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     chrome.storage.local.get(['slashCommands'], (result) => {
       slashCommands = result.slashCommands || [];
-      savedSlashCommands = slashCommands.slice();
+      // Real copies: edits mutate slashCommands' objects, which must not reach the saved fallback.
+      savedSlashCommands = slashCommands.map(c => ({ ...c }));
       renderSlashCommands();
     });
 
@@ -1114,7 +1080,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const validCommands = [];
     slashCommands.forEach(cmd => {
       if (cmd.command.trim() && cmd.prompt.trim()) {
-        validCommands.push(cmd);
+        validCommands.push({ ...cmd });
         return;
       }
       const previous = cmd.id !== undefined && savedSlashCommands.find(c => c.id === cmd.id);

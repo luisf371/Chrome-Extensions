@@ -115,7 +115,7 @@ test('malformed recognized SSE cannot become success after DONE', async () => {
   assert.match(w.messages.find(m => !m.isDelta && m.content?.startsWith('[Error]'))?.content || '', /invalid|malformed|protocol/i);
 });
 
-test('interrupted source and partial reasoning survive authoritative recovery', async () => {
+test('interrupted source and partial text survive authoritative recovery', async () => {
   const data = { choices: [{ delta: { content: 'partial', reasoning: 'thinking' } }] };
   // A protocol error is final; a bare EOF would now be retried.
   const w = worker({ fetch: async () => new Response(sse(data) + sse('{invalid')) });
@@ -123,9 +123,7 @@ test('interrupted source and partial reasoning survive authoritative recovery', 
   const start = w.messages.find(m => m.action === 'streamStart');
   const recovery = w.messages.find(m => m.action === 'chatUnlock');
   assert.match(start?.originalContext || '', /Summarize task[\s\S]*original source/);
-  assert.equal(recovery?.assistantMessage?.content, 'partial');
-  assert.equal(recovery?.assistantMessage?.reasoning, 'thinking');
-  assert.equal(recovery?.incomplete, true);
+  assert.deepEqual(recovery?.assistantMessage, { role: 'assistant', content: 'partial' }, 'provider reasoning is not kept');
 });
 
 test('provider stop reasons distinguish truncation and policy blocks', async () => {
@@ -140,23 +138,20 @@ test('provider stop reasons distinguish truncation and policy blocks', async () 
     const w = worker({ settings: { apiProvider: provider }, fetch: async () => new Response(text) });
     await w.call();
     assert.equal(w.messages.filter(m => m.action === 'streamEnd').length, 0, reason);
-    assert.equal(w.messages.find(m => m.action === 'chatUnlock')?.finishReason, reason);
+    assert.ok(w.messages.some(m => !m.isDelta && m.content?.startsWith('[Error]') && m.content.includes(`(${reason})`)), reason);
+    assert.equal(w.messages.filter(m => m.action === 'chatUnlock').length, 1);
     assert.equal(w.fetches.length, 1);
   }
 });
 
-test('reasoning details merge only compatible consecutive text blocks', async () => {
-  const details = [
-    { type: 'reasoning.summary', summary: 'First ', index: 0, id: 'a', format: 'test' },
-    { type: 'reasoning.summary', summary: 'thought.', index: 0, id: 'a', format: 'test' },
-    { type: 'reasoning.encrypted', data: 'opaque', id: 'secret', index: 0 },
-    { type: 'reasoning.summary', summary: 'Next', index: 0, id: 'b' }
-  ];
-  const text = details.map(detail => sse({ choices: [{ delta: { reasoning_details: [detail] } }] })).join('') + ended('answer');
-  const w = worker({ fetch: async () => new Response(text) });
+test('provider reasoning is never shown, kept or sent back', async () => {
+  const reasoning = sse({ choices: [{ delta: { reasoning: 'why', reasoning_details: [{ type: 'reasoning.text', text: 'why', index: 0 }] } }] });
+  const w = worker({ fetch: async () => new Response(reasoning + ended('answer')) });
   await w.call();
-  const replay = w.messages.find(m => m.action === 'streamEnd').assistantMessage.reasoning_details;
-  assert.deepEqual(JSON.parse(JSON.stringify(replay)), [{ ...details[0], summary: 'First thought.' }, details[2], details[3]]);
+  assert.deepEqual(w.messages.filter(m => m.action === 'appendToFloatingWindow').map(m => m.content), ['answer']);
+  assert.deepEqual(w.messages.find(m => m.action === 'streamEnd')?.assistantMessage, { role: 'assistant', content: 'answer' });
+  await w.call([{ role: 'user', content: 'source' }, { role: 'assistant', content: 'answer', reasoning: 'why' }, { role: 'user', content: 'More' }], { operationId: 'follow-up' });
+  for (const message of JSON.parse(w.fetches[1].body).messages) assert.deepEqual(Object.keys(message), ['role', 'content']);
 });
 
 test('Gemini keeps all selected-candidate text parts and omits thoughts', async () => {
@@ -205,7 +200,7 @@ test('CR-only terminal events settle while transport remains open', async () => 
   assert.equal(w.messages.find(m => m.action === 'streamEnd')?.fullResponse, 'answer');
 });
 
-test('Stop preserves partial reasoning and cannot clean a newer operation', async () => {
+test('Stop preserves partial text and cannot clean a newer operation', async () => {
   const w = worker({ fetch: async (url, init, count) => count === 1
     ? streamResponse(sse({ choices: [{ delta: { content: 'partial', reasoning: 'why' } }] }), { open: true, signal: init.signal }).response
     : new Response(ended('new answer')) });
@@ -215,8 +210,7 @@ test('Stop preserves partial reasoning and cannot clean a newer operation', asyn
   const second = w.call([{ role: 'user', content: 'continue' }], { operationId: 'operation-2' });
   await Promise.all([first, second]);
   const recovery = w.messages.find(m => m.action === 'chatUnlock' && m.operationId === 'operation-1');
-  assert.equal(recovery?.assistantMessage?.content, 'partial');
-  assert.equal(recovery?.assistantMessage?.reasoning, 'why');
+  assert.deepEqual(recovery?.assistantMessage, { role: 'assistant', content: 'partial' });
   assert.equal(w.messages.find(m => m.action === 'streamEnd' && m.operationId === 'operation-2')?.fullResponse, 'new answer');
   assert.equal(w.timers.size, 0);
 });
@@ -414,73 +408,6 @@ test('retry terminal flush keeps an uncertain nonduplicate prefix', async () => 
   w.fire(1000);
   await settles(pending);
   assert.equal(w.messages.find(m => m.action === 'streamEnd')?.fullResponse, 'The quick brown foxbrown');
-});
-
-test('reasoning signature fragments merge without crossing ids or formats', async () => {
-  const details = [
-    { type: 'reasoning.text', text: 'Thought', id: 'a', format: 'claude', index: 0 },
-    { type: 'reasoning.text', signature: 'sig-', id: 'a', format: 'claude', index: 0 },
-    { type: 'reasoning.text', signature: 'tail', id: 'a', format: 'claude', index: 0 },
-    { type: 'reasoning.text', text: 'Separate', id: 'b', format: 'claude', index: 0 },
-    { type: 'reasoning.text', text: 'Other format', id: 'b', format: 'other', index: 0 }
-  ];
-  const w = worker({ fetch: async () => new Response(details.map(detail => sse({ choices: [{ delta: { reasoning_details: [detail] } }] })).join('') + ended('answer')) });
-  await w.call();
-  const reasoning = w.messages.find(m => m.action === 'streamEnd')?.assistantMessage?.reasoning_details;
-  assert.deepEqual(JSON.parse(JSON.stringify(reasoning)), [{ ...details[0], signature: 'sig-tail' }, details[3], details[4]]);
-  assert.ok(w.messages.some(m => m.isDelta && m.content === '' && m.reasoningDelta?.reasoning_details), 'metadata must reach UI before terminal');
-});
-
-test('retries keep signed reasoning blocks locally but never replay them to providers', async () => {
-  for (const id of [null, 'reused-id']) {
-    const common = { type: 'reasoning.text', id, format: 'claude', index: 0 };
-    const first = [
-      { ...common, text: 'First ' }, { ...common, text: 'thought.' },
-      { ...common, signature: 'first-' }, { ...common, signature: 'signature' }
-    ];
-    const second = [
-      { ...common, text: 'Second ' }, { ...common, text: 'thought.' },
-      { ...common, signature: 'second-' }, { ...common, signature: 'signature' },
-      { type: 'reasoning.encrypted', data: 'opaque-a', index: 0 },
-      { type: 'reasoning.encrypted', data: 'opaque-b', index: 0 }
-    ];
-    const encode = details => details.map(detail => sse({ choices: [{ delta: { reasoning_details: [detail] } }] })).join('');
-    const w = worker({ settings: { apiProvider: 'openrouter' }, fetch: async (url, init, count) => new Response(count === 1
-      ? encode(first) + sse(delta('Partial answer.')) + sse({ error: { code: 503, message: 'busy', metadata: { error_type: 'provider_overloaded' } } })
-      : count === 2 ? encode(second) + ended(' More answer.') : ended('Follow-up answer.')) });
-    const pending = w.call();
-    await tick();
-    w.fire(1000);
-    await settles(pending);
-    const assistant = w.messages.find(m => m.action === 'streamEnd').assistantMessage;
-    const expected = [
-      { ...common, text: 'First thought.', signature: 'first-signature' },
-      { ...common, text: 'Second thought.', signature: 'second-signature' }, ...second.slice(-2)
-    ];
-    assert.deepEqual(assistant.reasoning_details, expected, 'different attempts are different signed blocks');
-    assert.deepEqual(Object.keys(JSON.parse(w.fetches[1].body).messages[2]), ['role', 'content'], 'retry sends no partial reasoning');
-    await w.call([{ role: 'user', content: 'source text' }, assistant, { role: 'user', content: 'Continue' }], { operationId: 'follow-up' });
-    assert.deepEqual(Object.keys(JSON.parse(w.fetches[2].body).messages[2]), ['role', 'content'], 'follow-ups send no reasoning');
-  }
-});
-
-test('reasoning and reasoning-details message traffic grows linearly with provider output', async () => {
-  for (const field of ['reasoning', 'reasoning_details']) {
-    const volumes = [];
-    for (const count of [512, 1024]) {
-      const piece = 'abcdefghijklmnop';
-      const fragment = field === 'reasoning' ? piece : [{ type: 'reasoning.text', text: piece, index: 0 }];
-      const text = sse({ choices: [{ delta: { [field]: fragment } }] }).repeat(count) + ended('answer');
-      const w = worker({ fetch: async () => new Response(text) });
-      await w.call();
-      const total = w.messages.reduce((bytes, message) => bytes + Buffer.byteLength(JSON.stringify(message)), 0);
-      const assistant = w.messages.find(m => m.action === 'streamEnd').assistantMessage;
-      assert.equal(field === 'reasoning' ? assistant.reasoning : assistant.reasoning_details[0].text, piece.repeat(count));
-      assert.ok(total < count * piece.length * 32, `${field}: ${total} bytes must not contain cumulative snapshots`);
-      volumes.push(total);
-    }
-    assert.ok(volumes[1] < volumes[0] * 2.2, `${field}: doubling output must approximately double serialized traffic`);
-  }
 });
 
 test('a stale delayed receiver failure cannot abort a newer operation', async () => {
@@ -710,6 +637,15 @@ test('a second click on the same tab while a summary is running does not start a
   await settles(first);
   await w.context.handleIconClick({ id: 7, url: 'https://example.com/a' }, 'source');
   assert.equal(w.messages.filter(m => m.action === 'createFloatingWindow').length, 2);
+});
+
+test('debug mode shows only the endpoint shape, never a key in the saved URL', async () => {
+  const w = worker({ settings: { enableDebugMode: true, apiUrl: 'https://generativelanguage.googleapis.com/v1beta/models/x:generateContent?key=AIzaSECRET' } });
+  await settles(w.call());
+  const debug = w.messages.find(m => m.content?.includes('[DEBUG MODE]'))?.content || '';
+  assert.match(debug, /Target URL:\*\* https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/x:generateContent\n/);
+  assert.doesNotMatch(JSON.stringify(w.messages), /AIzaSECRET/);
+  assert.equal(w.fetches.length, 0);
 });
 
 test('a stream that ends without any text is reported instead of looking complete', async () => {

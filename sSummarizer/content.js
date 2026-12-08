@@ -25,7 +25,7 @@
   let activeStreams = new Set();
   let streamOperations = new Map();
   let contentRenderTimers = new Map();
-  let renderCache = new Map(); // { stableOffset, stableHtml, codeBlockOpen }
+  let renderCache = new Map(); // { stableOffset, stableHtml }
 
   // Configuration constants
   const UI_CONFIG = {
@@ -65,10 +65,6 @@
         handleMessage(request.content, request.uniqueId);
         sendResponse({ success: true });
         break;
-      case 'showLoading':
-        showLoading(request.uniqueId);
-        sendResponse({ success: true });
-        break;
       case 'hideLoading':
         hideLoading(request.uniqueId);
         sendResponse({ success: true });
@@ -82,7 +78,7 @@
         stopStreamSession(request.uniqueId);
         hideLoading(request.uniqueId);
         flushContentRender(request.uniqueId);
-        setChatEnabled(request.uniqueId, true, request.placeholderKey || 'placeholderFollowUp');
+        setChatEnabled(request.uniqueId, true);
         sendResponse({ success: true });
         break;
     }
@@ -757,7 +753,9 @@
 
     return html.replace(tagRegex, (match, slash, tagName, attributes) => {
       if (allowedTags.includes(tagName.toLowerCase())) {
-        // Remove any attributes for security, except for basic styling
+        // Drop every attribute except a plain integer start on <ol>, so a list split while streaming keeps its number.
+        const start = !slash && tagName.toLowerCase() === 'ol' && attributes.match(/^ start="(\d{1,9})"$/);
+        if (start) return `<ol start="${Number(start[1])}">`;
         return `<${slash}${tagName}>`;
       }
       // Escape disallowed tags
@@ -1025,7 +1023,6 @@
 
   function updateAssistantHistory(request) {
     const { uniqueId, fullResponse, originalContext, assistantMessage } = request;
-    const reasoningDelta = request.isDelta === true ? request.reasoningDelta : null;
     const operation = streamOperations.get(uniqueId);
     if (!operation || operation.finished) return;
     if (!chatHistories.has(uniqueId)) {
@@ -1040,8 +1037,7 @@
 
     const content = request.isDelta === true ? request.content :
       (typeof assistantMessage?.content === 'string' ? assistantMessage.content : fullResponse);
-    if (!operation.assistant && (content || assistantMessage?.reasoning || assistantMessage?.reasoning_details?.length ||
-        reasoningDelta?.reasoning || reasoningDelta?.reasoning_details?.length)) {
+    if (!operation.assistant && content) {
       operation.assistant = { role: 'assistant', content: '' };
       history.push(operation.assistant);
     }
@@ -1050,19 +1046,6 @@
     if (typeof content === 'string') {
       if (request.isDelta === true) storedAssistantMessage.content += content;
       else storedAssistantMessage.content = content;
-    }
-    if (reasoningDelta?.reasoning) {
-      storedAssistantMessage.reasoning = (storedAssistantMessage.reasoning || '') + reasoningDelta.reasoning;
-    }
-    if (reasoningDelta?.reasoning_details?.length) {
-      storedAssistantMessage.reasoning_details ||= [];
-      mergeReasoningDetails(storedAssistantMessage.reasoning_details, reasoningDelta.reasoning_details, request.reasoningDetailsStart);
-    }
-    if (typeof assistantMessage?.reasoning === 'string' && assistantMessage.reasoning.length > 0) {
-      storedAssistantMessage.reasoning = assistantMessage.reasoning;
-    }
-    if (Array.isArray(assistantMessage?.reasoning_details) && assistantMessage.reasoning_details.length > 0) {
-      storedAssistantMessage.reasoning_details = assistantMessage.reasoning_details;
     }
   }
 
@@ -1504,7 +1487,7 @@
 
   /**
    * Find the last safe split boundary (\n\n not inside a code block).
-   * Returns the character offset right after the \n\n, or 0 if none found.
+   * Returns the character offset right after the \n\n, or startFrom if none found.
    */
   function findStableBoundary(buffer, startFrom) {
     let inCodeBlock = false;
@@ -1529,7 +1512,7 @@
       }
     }
 
-    return { boundary: lastBoundary, inCodeBlock };
+    return lastBoundary;
   }
 
   function flushContentRender(uniqueId) {
@@ -1551,7 +1534,7 @@
     }
 
     // Find how far we can advance the stable boundary
-    const { boundary } = findStableBoundary(buffer, cache.stableOffset);
+    const boundary = findStableBoundary(buffer, cache.stableOffset);
 
     // If stable region grew, convert only the new stable chunk
     if (boundary > cache.stableOffset) {

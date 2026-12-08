@@ -174,14 +174,6 @@
     "message": "Tell the extension what to collect from YouTube and Reddit before it calls the AI.",
     "description": "Step 3 description"
   },
-  "badgeWebPages": {
-    "message": "Web Pages",
-    "description": "Web pages badge"
-  },
-  "descWebPages": {
-    "message": "General settings for summarizing standard web pages.",
-    "description": "Web pages description"
-  },
   "labelContextMenu": {
     "message": "Enable Right-Click Menu",
     "description": "Context menu label"
@@ -361,14 +353,6 @@
   "statusSaved": {
     "message": "Settings saved successfully!",
     "description": "Save success message"
-  },
-  "statusError": {
-    "message": "Error saving settings",
-    "description": "Save error message"
-  },
-  "statusTestSuccess": {
-    "message": "API connection successful!",
-    "description": "Test success message"
   },
   "stepSlash": {
     "message": "Quick /slash Selection",
