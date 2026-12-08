@@ -124,7 +124,6 @@ function showToast(message, type = 'success') {
 // =====================
 // Auto-Save
 // =====================
-let saveTimeout = null;
 
 function saveOptions() {
   const settings = {};
@@ -166,19 +165,11 @@ function saveOptions() {
   });
 }
 
-function queueSave() {
-  // Debounce saves - wait 300ms after last change
-  if (saveTimeout) {
-    clearTimeout(saveTimeout);
-  }
-  saveTimeout = setTimeout(saveOptions, 300);
-}
-
 function initAutoSave() {
-  // Listen to all form changes
+  // Save right away: the toolbar popup can close before a delayed save runs.
   const inputs = document.querySelectorAll('input, select');
   inputs.forEach(input => {
-    input.addEventListener('change', queueSave);
+    input.addEventListener('change', saveOptions);
   });
 }
 

@@ -201,7 +201,9 @@
           state.ly = state.my;
           state.move = "";
           state.omove = "";
-          state.link = event.target.closest('a') ? event.target.closest('a').href : null;
+          // An SVG link's href is not a string, and the target can be the document itself.
+          const anchor = tgt && tgt.closest ? tgt.closest('a') : null;
+          state.link = anchor && typeof anchor.href === 'string' ? anchor.href : null;
         }
       }
     }, true);
@@ -283,6 +285,10 @@
 
   function init() {
     loadOptions();
+    // Apply changes from the options page to pages that are already open.
+    chrome.storage.onChanged.addListener((_changes, area) => {
+      if (area === 'local') loadOptions();
+    });
     initEventListeners();
   }
 

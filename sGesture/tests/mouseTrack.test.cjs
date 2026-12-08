@@ -27,7 +27,15 @@ function load(options) {
   };
   const chrome = {
     runtime: { id: 'x', lastError: undefined, sendMessage: (m) => actions.push(m.msg) },
-    storage: { local: { get: (keys, cb) => cb(Object.fromEntries([].concat(keys).map(k => [k, store[k]]))) } },
+    storage: {
+      local: { get: (keys, cb) => cb(Object.fromEntries([].concat(keys).map(k => [k, store[k]]))) },
+      onChanged: { addListener: (fn) => { storageListeners.push(fn); } },
+    },
+  };
+  const storageListeners = [];
+  const setOption = (key, value) => {
+    store[key] = value;
+    storageListeners.forEach(fn => fn({ [key]: { newValue: value } }, 'local'));
   };
   vm.runInNewContext(src, { window, document, chrome, console: { log() {}, warn() {}, error() {} } });
   const fire = (type, props) => {
@@ -37,8 +45,25 @@ function load(options) {
     listeners[type](ev);
     return ev;
   };
-  return { fire, actions };
+  return { fire, actions, setOption };
 }
+
+test('options changed after the page loaded apply without a reload', () => {
+  const { fire, actions, setOption } = load({ rocker: false });
+  setOption('rocker', true);
+  fire('mousedown', { button: 2, buttons: 2 });
+  fire('mousedown', { button: 0, buttons: 3 });
+  assert.deepStrictEqual(actions, ['back']);
+});
+
+test('a gesture started on an SVG link still runs', () => {
+  const { fire, actions } = load({ D: 'newtab' });
+  const svgLink = { href: { baseVal: 'https://example.com/' } };
+  fire('mousedown', { button: 2, buttons: 2, clientX: 100, clientY: 100, target: { closest: (selector) => (selector === 'a' ? svgLink : null) } });
+  fire('mousemove', { buttons: 2, clientX: 100, clientY: 200 });
+  fire('mouseup', { button: 2, buttons: 0, clientX: 100, clientY: 200 });
+  assert.deepStrictEqual(actions, ['newtab']);
+});
 
 test('link drag (no mouseup) does not turn the next right-click into a rocker', () => {
   const { fire, actions } = load();
