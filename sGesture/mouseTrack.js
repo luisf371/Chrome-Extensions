@@ -210,7 +210,13 @@
 
     window.addEventListener('mousemove', (event) => {
       if (!event.isTrusted) return;
-      if (!(event.buttons & 2)) state.rmousedown = false; // right button was released without a mouseup
+      if (!(event.buttons & 2) && state.rmousedown) {
+        // The right button was released without a mouseup (e.g. focus moved to
+        // another window): drop the gesture and its trail.
+        state.rmousedown = false;
+        state.moved = false;
+        if (canvas) canvas.style.display = 'none';
+      }
       if (state.rmousedown && !(event.buttons & 1) && !state.skip) { // Right button down (not left), outside editable fields
         state.ny = event.clientY;
         state.nx = event.clientX;

@@ -9,6 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'mouseTrack.js'), 'utf8')
 
 function load(options) {
   const listeners = {};
+  const canvases = [];
   const actions = [];
   const ctx2d = { clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} };
   const store = Object.assign({ rocker: true, rockerRL: 'back', rockerLR: 'forward', D: 'closetab' }, options);
@@ -23,7 +24,7 @@ function load(options) {
   };
   const document = {
     body: { appendChild() {} },
-    createElement: () => ({ style: {}, getContext: () => ctx2d }),
+    createElement: () => (canvases[canvases.length] = { style: {}, getContext: () => ctx2d }),
   };
   const chrome = {
     runtime: { id: 'x', lastError: undefined, sendMessage: (m) => actions.push(m.msg) },
@@ -45,7 +46,7 @@ function load(options) {
     listeners[type](ev);
     return ev;
   };
-  return { fire, actions, setOption };
+  return { fire, actions, setOption, canvases };
 }
 
 test('options changed after the page loaded apply without a reload', () => {
@@ -127,5 +128,16 @@ test('synthetic events are ignored', () => {
   fire('mousedown', { isTrusted: false, button: 2, buttons: 2, clientX: 100, clientY: 100 });
   fire('mousemove', { isTrusted: false, buttons: 2, clientX: 100, clientY: 200 });
   fire('mouseup', { isTrusted: false, button: 2, buttons: 0 });
+  assert.deepStrictEqual(actions, []);
+});
+
+test('a gesture whose button release was missed leaves no trail or blocked menu', () => {
+  const { fire, actions, canvases } = load({ trail: true });
+  fire('mousedown', { button: 2, buttons: 2, clientX: 100, clientY: 100 });
+  fire('mousemove', { buttons: 2, clientX: 100, clientY: 200 });
+  assert.strictEqual(canvases[0].style.display, 'block');
+  fire('mousemove', { buttons: 0, clientX: 120, clientY: 220 }); // mouseup never arrived
+  assert.strictEqual(canvases[0].style.display, 'none');
+  assert.strictEqual(fire('contextmenu', { button: 2 }).defaultPrevented, false);
   assert.deepStrictEqual(actions, []);
 });
