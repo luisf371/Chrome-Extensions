@@ -18,7 +18,7 @@ function loadQuickAdd(pageWindow = { location: { href: 'https://www.youtube.com/
     quickAddExpandedGroups: new Set()
   };
   const app = { state, api: { escapeHtml: String } };
-  const context = { __SYP_CONTENT__: app, window: pageWindow };
+  const context = { __SYP_CONTENT__: app, window: pageWindow, SYPSharedCore: require('../shared-core.js') };
   context.globalThis = context;
 
   const filename = path.join(__dirname, '..', 'content', 'features', 'quick-add.js');
@@ -68,6 +68,16 @@ test('playlist badge counts top-level families, not subgroup assignments', () =>
 
   state.data.channelPlaylists['@creator'] = ['subgroup', 'second', 'missing'];
   assert.equal(api.getTopLevelAssignmentCount('@creator'), 2);
+});
+
+test('assignments match a stored @handle whatever its case', () => {
+  const { state, api } = loadQuickAdd();
+  state.data.channelPlaylists = { '@linustechtips': ['profile'], UCabcdefghijklmnopqrstuv: ['subgroup'] };
+
+  assert.deepEqual(Array.from(api.getChannelAssignments('@LinusTechTips')), ['profile']);
+  assert.match(api.renderDropdownHTML('@LinusTechTips'), /data-playlist="profile" checked/);
+  // Channel IDs are case-sensitive and stay exact.
+  assert.deepEqual(Array.from(api.getChannelAssignments('ucabcdefghijklmnopqrstuv')), []);
 });
 
 test('group disclosure updates the current popup in place', () => {
@@ -357,4 +367,24 @@ test('subscribe flow still aborts after real SPA navigation', async () => {
   await flow.run();
   assert.equal(flow.nativeClicks, 1);
   assert.equal(flow.messages.some(({ type }) => type === 'ASSIGN_CHANNEL_PLAYLIST'), false);
+});
+
+test('feed lookup maps key @handles case-insensitively', () => {
+  const state = {
+    data: {
+      playlists: { pl: { id: 'pl', parentId: null } },
+      channelPlaylists: { '@linustechtips': ['pl'], UCAbC1234567890: ['pl'] }
+    }
+  };
+  const app = { constants: {}, state, api: {} };
+  const context = { __SYP_CONTENT__: app, SYPSharedCore: require('../shared-core.js') };
+  context.globalThis = context;
+  const filename = path.join(__dirname, '..', 'content', 'core', 'runtime.js');
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), context, { filename });
+
+  app.api.buildLookupMaps();
+  const feedKey = context.SYPSharedCore.handleLookupKey('@LinusTechTips');
+  assert.equal(state.allAssignedHandles.has(feedKey), true);
+  assert.equal(state.playlistChannelsRollup.get('pl').has(feedKey), true);
+  assert.equal(state.allAssignedHandles.has('UCAbC1234567890'), true);
 });

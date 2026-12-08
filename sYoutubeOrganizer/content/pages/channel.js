@@ -17,10 +17,11 @@
       .find((text) => /^@[\p{L}\p{N}\p{M}._-]+$/u.test(text || '')) || null;
   }
 
-  function registerObservedChannel(handle, channelName, observedState) {
+  function registerObservedChannel(handle, channelName, observedState, channelId) {
     return api.sendMsg({
       type: 'REGISTER_CHANNEL',
       handle,
+      ...(channelId ? { channelId } : {}),
       // When the header has not rendered, the name is just the handle:
       // leave it out so a stored real name is not replaced by it.
       ...(channelName && channelName !== handle ? { name: channelName } : {}),
@@ -151,12 +152,22 @@
     // and name immediately before mounting.
     const activeContainer = getVisibleChannelActionsContainer(urlHandle);
     if (!activeContainer || gen !== state.initGeneration) return;
-    const handle = urlHandle || getChannelHandle(activeContainer);
+    // The feed matches channels by @handle, so a /channel/UC… URL must not
+    // win over the header's @handle (the ID is kept as channelId instead).
+    const urlChannelId = urlHandle && !urlHandle.startsWith('@') ? urlHandle : null;
+    const handle = urlChannelId
+      ? getChannelHandle(activeContainer) || urlChannelId
+      : urlHandle || getChannelHandle(activeContainer);
     if (!handle) return;
     const channelName = getChannelPageName(activeContainer, handle);
     const subscriptionState = api.getSubscriptionState(getChannelHeaderScope(activeContainer));
 
-    void registerObservedChannel(handle, channelName, subscriptionState).catch((error) => {
+    void registerObservedChannel(
+      handle,
+      channelName,
+      subscriptionState,
+      handle !== urlChannelId ? urlChannelId : null
+    ).catch((error) => {
       console.warn('SYO failed to register channel page channel', error);
     });
     if (subscriptionState === 'unknown') {

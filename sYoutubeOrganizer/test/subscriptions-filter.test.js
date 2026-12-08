@@ -110,7 +110,8 @@ function loadFilterActions() {
       documentElement: { hasAttribute: () => false },
       querySelectorAll: () => [browse]
     },
-    __SYP_CONTENT__: app
+    __SYP_CONTENT__: app,
+    SYPSharedCore: require('../shared-core.js')
   };
   context.globalThis = context;
 

@@ -290,7 +290,7 @@
   api.renderDropdownHTML = function renderDropdownHTML(handle) {
     if (!state.data) return '';
     const playlistsByOrder = Object.values(state.data.playlists || {}).sort((a, b) => a.order - b.order);
-    const assignments = (state.data.channelPlaylists || {})[handle] || [];
+    const assignments = api.getChannelAssignments(handle);
 
     const checkSvg = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5L4.2 7.5L8 3"/></svg>';
     const arrowSvg = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l5 4-5 4"/></svg>';
@@ -489,10 +489,16 @@
     check.style.borderColor = isChecked ? 'transparent' : '';
   };
 
+  // @handles match case-insensitively, so a stored '@foo' covers '@Foo'.
+  api.getChannelAssignments = function getChannelAssignments(handle) {
+    const channelPlaylists = state.data?.channelPlaylists || {};
+    return channelPlaylists[globalThis.SYPSharedCore.findStoredHandleKey(channelPlaylists, handle)] || [];
+  };
+
   api.getTopLevelAssignmentCount = function getTopLevelAssignmentCount(handle) {
     const playlists = state.data?.playlists || {};
     const familyIds = new Set();
-    for (const playlistId of (state.data?.channelPlaylists || {})[handle] || []) {
+    for (const playlistId of api.getChannelAssignments(handle)) {
       const playlist = playlists[playlistId];
       if (!playlist) continue;
       familyIds.add(playlist.parentId && playlists[playlist.parentId] ? playlist.parentId : playlistId);
@@ -521,7 +527,7 @@
 
     api.updatePlaylistTriggerBadge(shadowRoot, handle);
 
-    const assignments = new Set((state.data?.channelPlaylists || {})[handle] || []);
+    const assignments = new Set(api.getChannelAssignments(handle));
     shadowRoot.querySelectorAll('input[data-playlist]').forEach((cb) => {
       const playlistId = cb.dataset.playlist;
       if (!playlistId) return;

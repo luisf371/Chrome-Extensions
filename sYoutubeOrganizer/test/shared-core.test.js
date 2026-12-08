@@ -25,14 +25,6 @@ test('parseManualChannelInput accepts handles, channel URLs, and bare handles', 
     displayName: 'LinusTechTips'
   });
 
-  assert.deepEqual(
-    core.parseManualChannelInput('https://m.youtube.com/channel/UCXuqSBlHAE6Xw-yeJA0Tunw'),
-    {
-      handle: 'UCXuqSBlHAE6Xw-yeJA0Tunw',
-      displayName: 'UCXuqSBlHAE6Xw-yeJA0Tunw'
-    }
-  );
-
   assert.deepEqual(core.parseManualChannelInput('SomeCreator'), {
     handle: '@SomeCreator',
     displayName: 'SomeCreator'
@@ -53,6 +45,37 @@ test('parseManualChannelInput rejects unsupported URLs and invalid handles', () 
     core.parseManualChannelInput('@bad handle'),
     { error: 'Enter a valid YouTube @handle' }
   );
+  // The feed matches channels by @handle, so channel IDs are refused.
+  assert.match(
+    core.parseManualChannelInput('https://m.youtube.com/channel/UCXuqSBlHAE6Xw-yeJA0Tunw').error,
+    /not a channel ID/
+  );
+  assert.match(core.parseManualChannelInput('UCXuqSBlHAE6Xw-yeJA0Tunw').error, /not a channel ID/);
+});
+
+test('handle lookups ignore @handle case but not channel ID case', () => {
+  assert.equal(core.handleLookupKey('@LinusTechTips'), '@linustechtips');
+  assert.equal(core.handleLookupKey('UCAbC1234567890'), 'UCAbC1234567890');
+  assert.equal(core.handleLookupKey(null), null);
+
+  const stored = { '@linustechtips': [], UCAbC1234567890: [] };
+  assert.equal(core.findStoredHandleKey(stored, '@LinusTechTips'), '@linustechtips');
+  assert.equal(core.findStoredHandleKey(stored, '@Other'), '@Other');
+  assert.equal(core.findStoredHandleKey(stored, 'ucabc1234567890'), 'ucabc1234567890');
+});
+
+test('assigning a differently-cased @handle reuses the stored record', () => {
+  const state = {
+    playlists: { pl: { id: 'pl', name: 'PL', parentId: null } },
+    channels: { '@linustechtips': { handle: '@linustechtips', channelId: '', name: 'Linus' } },
+    channelPlaylists: {}
+  };
+  core.applyAssignChannelPlaylistMutation(state, { handle: '@LinusTechTips', playlistId: 'pl', assign: true });
+  assert.deepEqual(Object.keys(state.channels), ['@linustechtips']);
+  assert.deepEqual(state.channelPlaylists, { '@linustechtips': ['pl'] });
+
+  core.applyAssignChannelPlaylistMutation(state, { handle: '@LINUSTECHTIPS', playlistId: 'pl', assign: false });
+  assert.deepEqual(state.channelPlaylists, {});
 });
 
 test('normalizeImportedData filters invalid entries and normalizes assignments', () => {

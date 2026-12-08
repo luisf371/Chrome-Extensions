@@ -101,6 +101,19 @@
     return /^[A-Za-z0-9._-]{10,}$/.test(trimmed) ? trimmed : null;
   }
 
+  // YouTube @handles are case-insensitive; channel IDs are case-sensitive.
+  // Stored keys keep the case they were first seen with, so compare by this.
+  function handleLookupKey(handle) {
+    return typeof handle === 'string' && handle.startsWith('@') ? handle.toLowerCase() : handle;
+  }
+
+  // The stored key for `handle` in `map`, matching @handles case-insensitively.
+  function findStoredHandleKey(map, handle) {
+    if (!map || Object.hasOwn(map, handle)) return handle;
+    const key = handleLookupKey(handle);
+    return Object.keys(map).find((stored) => handleLookupKey(stored) === key) || handle;
+  }
+
   function normalizePlaylistColor(color) {
     return typeof color === 'string' && /^#[0-9A-Fa-f]{6}$/.test(color)
       ? color
@@ -393,11 +406,16 @@
   }
 
   function applyAssignChannelPlaylistMutation(state, input, deps) {
-    const normalizedHandle = normalizeStoredHandle(input?.handle);
+    let normalizedHandle = normalizeStoredHandle(input?.handle);
     const normalizedPlaylistId = normalizePlaylistId(input?.playlistId);
     if (!normalizedHandle) {
       throw new Error('Invalid channel handle');
     }
+    // Reuse an existing record whose @handle differs only in case.
+    const assignedKey = findStoredHandleKey(state.channelPlaylists, normalizedHandle);
+    normalizedHandle = assignedKey !== normalizedHandle
+      ? assignedKey
+      : findStoredHandleKey(state.channels, normalizedHandle);
     if (!normalizedPlaylistId) {
       throw new Error('Playlist ID is required');
     }
@@ -539,6 +557,10 @@
     return { success: true };
   }
 
+  // The subscriptions feed identifies channels by @handle, so a channel ID
+  // could be stored but never matched there.
+  const CHANNEL_ID_INPUT_ERROR = "Enter the channel's @handle or its youtube.com/@handle URL, not a channel ID";
+
   function parseManualChannelInput(rawValue) {
     const value = rawValue.trim();
     if (!value) return null;
@@ -548,7 +570,7 @@
       try {
         url = new URL(value);
       } catch {
-        return { error: 'Enter a valid YouTube channel URL, @handle, or channel ID' };
+        return { error: 'Enter a valid YouTube channel URL or @handle' };
       }
 
       const hostname = url.hostname.replace(/^www\./i, '').toLowerCase();
@@ -567,9 +589,8 @@
         return { handle: '@' + rawHandle, displayName: rawHandle };
       }
 
-      const channelMatch = pathname.match(/^\/channel\/([^/?]+)/);
-      if (channelMatch) {
-        return { handle: channelMatch[1], displayName: channelMatch[1] };
+      if (/^\/channel\//.test(pathname)) {
+        return { error: CHANNEL_ID_INPUT_ERROR };
       }
 
       return { error: 'Paste a YouTube channel URL, not a video or playlist URL' };
@@ -583,18 +604,18 @@
     }
 
     if (/\s/.test(value)) {
-      return { error: 'Enter a valid @handle, channel ID, or YouTube channel URL' };
+      return { error: 'Enter a valid @handle or YouTube channel URL' };
     }
 
     if (/^UC[A-Za-z0-9._-]{20,}$/.test(value)) {
-      return { handle: value, displayName: value };
+      return { error: CHANNEL_ID_INPUT_ERROR };
     }
 
     if (/^[A-Za-z0-9._-]+$/.test(value)) {
       return { handle: '@' + value, displayName: value };
     }
 
-    return { error: 'Enter a valid @handle, channel ID, or YouTube channel URL' };
+    return { error: 'Enter a valid @handle or YouTube channel URL' };
   }
 
   return {
@@ -607,6 +628,8 @@
     normalizeChannelId,
     normalizeSettingsInput,
     normalizeStoredHandle,
+    handleLookupKey,
+    findStoredHandleKey,
     normalizePlaylistColor,
     sanitizePlaylistParents,
     normalizeImportedData,

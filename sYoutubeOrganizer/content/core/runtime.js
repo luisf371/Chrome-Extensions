@@ -3,6 +3,7 @@
 
   const app = globalThis.__SYP_CONTENT__;
   const { constants, state, api } = app;
+  const core = globalThis.SYPSharedCore;
 
   api.normalizeRuntimeError = function normalizeRuntimeError(error) {
     if (error instanceof Error) return error;
@@ -66,7 +67,10 @@
     state.playlistChannelsRollup = new Map();
     state.allAssignedHandles = new Set();
 
-    for (const [handle, plIds] of Object.entries(state.data.channelPlaylists || {})) {
+    // Keyed case-insensitively: the feed's @Handle may differ in case from
+    // the stored key (e.g. a handle typed in lowercase on the options page).
+    for (const [storedHandle, plIds] of Object.entries(state.data.channelPlaylists || {})) {
+      const handle = core.handleLookupKey(storedHandle);
       if (plIds.length > 0) state.allAssignedHandles.add(handle);
       for (const plId of plIds) {
         if (!state.playlistChannels.has(plId)) state.playlistChannels.set(plId, new Set());

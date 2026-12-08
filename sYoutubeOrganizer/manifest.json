@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "0.6",
+  "version": "0.7",
   "description": "__MSG_extDescription__",
   "default_locale": "en",
   "author": { "email": "extension@tekky.cc" },
@@ -31,6 +31,7 @@
     {
       "matches": ["https://www.youtube.com/*"],
       "js": [
+        "shared-core.js",
         "content/core/state.js",
         "content/core/helpers.js",
         "content/core/runtime.js",
