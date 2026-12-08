@@ -456,8 +456,12 @@
 
     const newId = extractThreadId();
     // Same comments thread (e.g. just a permalink to a child comment): keep the
-    // current session running rather than tearing it down.
-    if (newId && newId === threadId) return;
+    // current session running rather than tearing it down. Chrome still reports
+    // the tab as loading, which clears the badge, so send the count again.
+    if (newId && newId === threadId) {
+      updateBadge();
+      return;
+    }
 
     teardown();
     // The new view's comment tree may not be in the DOM yet after a pushState

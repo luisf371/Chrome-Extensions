@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "sRedditHighlighter",
-  "version": "1.5",
+  "version": "1.5.1",
   "description": "Highlights new comments when you revisit a Reddit thread. Supports both old and new Reddit.",
   "permissions": [
     "storage"

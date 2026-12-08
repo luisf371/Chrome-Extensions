@@ -36,6 +36,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   } else if (message.type === 'SAVE_THREAD_DATA') {
     saveThreadData(message.threadId, message.data).then(sendResponse);
     return true;
+  } else if (message.type === 'CLEAR_HISTORY') {
+    // Queued with saves so one already in progress cannot write the old history back.
+    const result = saveQueue.then(() => chrome.storage.local.set({ threads: {} }));
+    saveQueue = result.catch(() => {});
+    result.then(() => sendResponse({ success: true }), (error) => sendResponse({ error: error.message }));
+    return true;
   }
 });
 

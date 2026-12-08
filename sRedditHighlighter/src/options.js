@@ -138,7 +138,8 @@
       return;
     }
     
-    await chrome.storage.local.set({ threads: {} });
+    const response = await chrome.runtime.sendMessage({ type: 'CLEAR_HISTORY' });
+    if (response?.error) throw new Error(response.error);
     showStatus('History cleared!');
   }
 
