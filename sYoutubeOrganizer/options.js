@@ -1169,7 +1169,7 @@ async function addChannelManually() {
     await sendRuntimeMessage({
       type: 'REGISTER_CHANNEL',
       handle,
-      ...(data?.channels?.[handle] ? {} : { name: displayName })
+      ...(data?.channels?.[sharedCore.findStoredHandleKey(data.channels, handle)] ? {} : { name: displayName })
     });
 
     // Assign to current playlist

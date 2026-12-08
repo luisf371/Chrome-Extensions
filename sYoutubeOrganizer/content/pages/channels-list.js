@@ -3,8 +3,12 @@
 
   const app = globalThis.__SYP_CONTENT__;
   const { state, api, pages } = app;
+  // Rows re-render each time more load in; remember what was already sent
+  // so each channel is registered once per visit, not once per batch.
+  const sentRegistrations = new Map();
 
   async function initChannelsListPage(gen) {
+    sentRegistrations.clear();
     try {
       await api.loadData();
     } catch (error) {
@@ -47,15 +51,7 @@
         return;
       }
 
-      void api.sendMsg({
-        type: 'REGISTER_CHANNEL',
-        handle,
-        // A handle-only fallback must not replace a stored real name.
-        ...(channelName !== handle ? { name: channelName } : {}),
-        subscribed: subscriptionState === 'subscribed'
-      }).catch((error) => {
-        console.warn('SYO failed to register channel list channel', error);
-      });
+      registerChannelRow(handle, channelName, subscriptionState === 'subscribed');
 
       if (renderer.querySelector('.syp-host')) return;
 
@@ -66,6 +62,26 @@
 
       const shadow = host.attachShadow({ mode: 'open' });
       renderChannelListButton(shadow, host, handle, channelName, false);
+    });
+  }
+
+  function registerChannelRow(handle, channelName, subscribed) {
+    // A handle-only fallback must not replace a stored real name.
+    const name = channelName !== handle ? channelName : null;
+    const stored = state.data?.channels?.[handle];
+    if (stored && stored.subscribed === subscribed && (name === null || stored.name === name)) return;
+    const signature = `${subscribed}|${name}`;
+    if (sentRegistrations.get(handle) === signature) return;
+    sentRegistrations.set(handle, signature);
+
+    void api.sendMsg({
+      type: 'REGISTER_CHANNEL',
+      handle,
+      ...(name !== null ? { name } : {}),
+      subscribed
+    }).catch((error) => {
+      sentRegistrations.delete(handle);
+      console.warn('SYO failed to register channel list channel', error);
     });
   }
 

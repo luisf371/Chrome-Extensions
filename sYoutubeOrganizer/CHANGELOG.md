@@ -1,0 +1,11 @@
+# Changelog
+
+## [0.7] - Unreleased
+
+### Changed & Improved
+- **Adding a channel by hand**: the options page now asks for the channel's @handle or youtube.com/@handle link, and no longer accepts a channel ID or /channel/ link, because those channels never showed up in the subscriptions feed.
+
+### Fixed
+- **Playlist assignments in the subscriptions feed**: channels now match even when the @handle uses different capital letters, so their videos show up under the right playlist.
+- **Channels assigned from a /channel/ page**: these now appear in the subscriptions feed. Channels saved this way before are moved to their @handle, with their playlists kept, the next time you visit them.
+- **Channels list page**: scrolling no longer re-saves every channel each time more rows load.

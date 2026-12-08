@@ -179,11 +179,31 @@ async function registerChannel({ handle, channelId, name, subscribed }) {
   const normalizedChannelId = normalizeChannelId(channelId);
 
   return enqueueMutation('registerChannel', async (state) => {
-    const existing = state.channels[normalizedHandle];
-    const normalizedName = normalizeChannelName(name, existing?.name || normalizedHandle);
+    const key = sharedCore.findStoredHandleKey(state.channels, normalizedHandle);
+    // Channels assigned from a /channel/UC… page used to be stored under the
+    // channel ID, which the feed never matches. Once the page reports both,
+    // fold that record into the @handle one without dropping assignments.
+    const legacyId = key.startsWith('@') && normalizedChannelId && normalizedChannelId !== key
+      && (Object.hasOwn(state.channels, normalizedChannelId) || Object.hasOwn(state.channelPlaylists, normalizedChannelId))
+      ? normalizedChannelId
+      : null;
+    if (legacyId) {
+      const legacyAssignments = state.channelPlaylists[legacyId] || [];
+      if (legacyAssignments.length > 0) {
+        state.channelPlaylists[key] = [...new Set([...(state.channelPlaylists[key] || []), ...legacyAssignments])];
+      }
+      if (!state.channels[key] && state.channels[legacyId]) {
+        state.channels[key] = { ...state.channels[legacyId], handle: key };
+      }
+      delete state.channelPlaylists[legacyId];
+      delete state.channels[legacyId];
+    }
+
+    const existing = state.channels[key];
+    const normalizedName = normalizeChannelName(name, existing?.name || key);
     const normalizedSubscribed = typeof subscribed === 'boolean' ? subscribed : existing?.subscribed;
     const nextChannel = {
-      handle: normalizedHandle,
+      handle: key,
       channelId: normalizedChannelId || existing?.channelId || '',
       name: normalizedName,
       ...(typeof normalizedSubscribed === 'boolean' ? { subscribed: normalizedSubscribed } : {}),
@@ -195,17 +215,18 @@ async function registerChannel({ handle, channelId, name, subscribed }) {
       || existing.name !== nextChannel.name
       || existing.subscribed !== nextChannel.subscribed;
 
-    if (!changed) {
+    if (!changed && !legacyId) {
       return {
         changed: false,
         response: { success: true }
       };
     }
 
-    state.channels[normalizedHandle] = nextChannel;
+    state.channels[key] = nextChannel;
     return {
       changed: true,
-      broadcastKey: null,
+      // Moved assignments must reach open tabs; plain registrations need not.
+      broadcastKey: legacyId ? 'all' : null,
       response: { success: true }
     };
   });

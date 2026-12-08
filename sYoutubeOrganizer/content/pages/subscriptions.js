@@ -1393,7 +1393,7 @@
     }
 
     cards.forEach((card) => {
-      const handle = extractHandleFromCard(card);
+      const handle = globalThis.SYPSharedCore.handleLookupKey(extractHandleFromCard(card));
       let show;
       if (state.subscriptionsFilterMode === constants.FILTER_MODE_EXCLUDE) {
         show = !handle || (
