@@ -665,6 +665,20 @@ test('mid-stream "network error" is treated as a connectivity failure but reques
   assert.equal(isNetwork("Failed to execute 'fetch' on 'Window': Failed to read the 'headers' property: String contains non ISO-8859-1 code point."), false);
 });
 
+test('typing a slash command prompt does not rebuild the right-click menu', async () => {
+  const w = worker();
+  let rebuilds = 0;
+  w.chrome.contextMenus.removeAll = async () => { rebuilds++; };
+  const [onChanged] = w.chrome.storage.onChanged.listeners;
+  const change = (oldValue, newValue) => onChanged({ slashCommands: { oldValue, newValue } }, 'local');
+  change([{ command: 'tldr', prompt: 'a' }], [{ command: 'tldr', prompt: 'ab' }]);
+  await drain();
+  assert.equal(rebuilds, 0);
+  change([{ command: 'tldr', prompt: 'ab' }], [{ command: 'tl', prompt: 'ab' }]);
+  await drain();
+  assert.equal(rebuilds, 1);
+});
+
 (async () => {
   let failed = 0;
   for (const [name, fn] of tests) {

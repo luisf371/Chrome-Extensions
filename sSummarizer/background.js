@@ -545,9 +545,18 @@ chrome.runtime.onStartup.addListener(() => {
   queueContextMenuSetup();
 });
 
+// The menu shows only command names, so typing a command's prompt (saved on
+// every keystroke) must not rebuild it.
+function slashCommandNames(commands) {
+  return JSON.stringify(Array.isArray(commands) ? commands.map(cmd => cmd?.command) : []);
+}
+
 // Update context menu when settings change
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes.enableContextMenu || changes.slashCommands)) {
+  if (area !== 'local') return;
+  const namesChanged = changes.slashCommands &&
+    slashCommandNames(changes.slashCommands.oldValue) !== slashCommandNames(changes.slashCommands.newValue);
+  if (changes.enableContextMenu || namesChanged) {
     queueContextMenuSetup();
   }
 });
