@@ -8,7 +8,8 @@
     "bookmarks",
     "tabs",
     "storage",
-    "alarms"
+    "alarms",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "<all_urls>"
