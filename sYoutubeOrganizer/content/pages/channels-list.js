@@ -53,10 +53,21 @@
 
       registerChannelRow(handle, channelName, subscriptionState === 'subscribed');
 
-      if (renderer.querySelector('.syp-host')) return;
+      const existingHost = renderer.querySelector('.syp-host');
+      if (existingHost) {
+        // Re-sorting the list reuses rows for other channels: rebind the
+        // button so it never shows or assigns the previous channel.
+        if (existingHost.dataset.handle !== handle && existingHost.shadowRoot) {
+          existingHost.dataset.handle = handle;
+          if (state.activeChannelListDropdown?.host === existingHost) state.activeChannelListDropdown = null;
+          renderChannelListButton(existingHost.shadowRoot, existingHost, handle, channelName, false);
+        }
+        return;
+      }
 
       const host = document.createElement('div');
       host.className = 'syp-host';
+      host.dataset.handle = handle;
       host.style.cssText = 'all: initial; display: block; margin-top: 6px; position: relative; z-index: 2000;';
       subscribeBtn.appendChild(host);
 
@@ -272,6 +283,7 @@
       if (!channelLink) return;
       const handle = api.extractHandleFromUrl(channelLink.getAttribute('href') || '');
       if (!handle) return;
+      host.dataset.handle = handle;
 
       const nameEl = renderer.querySelector('ytd-channel-name yt-formatted-string');
       const channelName = nameEl?.textContent?.trim() || handle;
