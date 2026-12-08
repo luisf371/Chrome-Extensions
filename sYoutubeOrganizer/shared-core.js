@@ -529,23 +529,37 @@
     }
     sanitizePlaylistParents(mergedPlaylists);
 
-    for (const [handle, channel] of Object.entries(imported.channels)) {
+    // A file @handle that differs only in case from a stored one is the same
+    // channel: merge into the stored key instead of adding a duplicate record.
+    const storedKeys = new Map();
+    for (const key of [...Object.keys(mergedChannelPlaylists), ...Object.keys(mergedChannels)]) {
+      storedKeys.set(handleLookupKey(key), key);
+    }
+    const storedKeyFor = (handle) => {
+      const key = storedKeys.get(handleLookupKey(handle)) ?? handle;
+      storedKeys.set(handleLookupKey(handle), key);
+      return key;
+    };
+
+    for (const [fileHandle, channel] of Object.entries(imported.channels)) {
+      const handle = storedKeyFor(fileHandle);
       const existing = Object.hasOwn(mergedChannels, handle) ? mergedChannels[handle] : null;
       mergedChannels[handle] = existing
         ? {
             ...existing,
             channelId: channel.channelId || existing.channelId || '',
-            name: (namedChannels.has(handle) && channel.name) || existing.name || handle,
+            name: (namedChannels.has(fileHandle) && channel.name) || existing.name || handle,
             // Live-observed state wins over the file.
             ...(typeof existing.subscribed === 'boolean' || typeof channel.subscribed !== 'boolean'
               ? {}
               : { subscribed: channel.subscribed }),
             updatedAt: now
           }
-        : { ...channel, name: channel.name || handle };
+        : { ...channel, handle, name: channel.name || handle };
     }
 
-    for (const [handle, playlistIds] of Object.entries(imported.channelPlaylists)) {
+    for (const [fileHandle, playlistIds] of Object.entries(imported.channelPlaylists)) {
+      const handle = storedKeyFor(fileHandle);
       const existing = mergedChannelPlaylists[handle] || [];
       const validPlaylistIds = playlistIds.filter(playlistId => mergedPlaylists[playlistId]);
       mergedChannelPlaylists[handle] = [...new Set([...existing, ...validPlaylistIds])];

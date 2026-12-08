@@ -283,18 +283,25 @@
       if (!channelLink) return;
       const handle = api.extractHandleFromUrl(channelLink.getAttribute('href') || '');
       if (!handle) return;
-      host.dataset.handle = handle;
 
       const nameEl = renderer.querySelector('ytd-channel-name yt-formatted-string');
       const channelName = nameEl?.textContent?.trim() || handle;
 
       const isOpen = state.activeChannelListDropdown?.handle === handle;
       if (isOpen) {
+        host.dataset.handle = handle;
         state.activeChannelListDropdown = { shadow: host.shadowRoot, host, handle, channelName };
         api.syncPlaylistDropdownState(host.shadowRoot, handle);
         return;
       }
-      renderChannelListButton(host.shadowRoot, host, handle, channelName, isOpen);
+      // A closed button for the same channel only needs its count updated;
+      // rebuilding every row on each change is slow on long lists.
+      if (host.dataset.handle === handle) {
+        api.updatePlaylistTriggerBadge(host.shadowRoot, handle);
+        return;
+      }
+      host.dataset.handle = handle;
+      renderChannelListButton(host.shadowRoot, host, handle, channelName, false);
     });
   }
 

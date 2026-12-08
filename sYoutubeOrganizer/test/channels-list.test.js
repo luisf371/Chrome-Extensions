@@ -34,7 +34,8 @@ function loadChannelsList(renderers) {
     sendMsg: async () => ({}),
     getTopLevelAssignmentCount: (handle) => (handle === '@assigned' ? 1 : 0),
     getDropdownStyles: () => '',
-    clearDocumentCloseListener: () => {}
+    clearDocumentCloseListener: () => {},
+    updatePlaylistTriggerBadge: (shadowRoot, handle) => { shadowRoot.badgeFor = handle; }
   };
   const shadow = () => ({ innerHTML: '', getElementById: () => ({ addEventListener() {} }) });
   const document = {
@@ -52,7 +53,7 @@ function loadChannelsList(renderers) {
 
   const filename = path.join(__dirname, '..', 'content', 'pages', 'channels-list.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), context, { filename });
-  return app.pages.channelsList;
+  return { ...app.pages.channelsList, api };
 }
 
 test('a row reused for another channel rebinds its playlist button', async () => {
@@ -70,4 +71,16 @@ test('a row reused for another channel rebinds its playlist button', async () =>
   assert.equal(renderer.host, host);
   assert.equal(host.dataset.handle, '@other');
   assert.doesNotMatch(host.shadowRoot.innerHTML, /syp-badge">/);
+});
+
+test('a data change updates closed buttons without rebuilding them', async () => {
+  const renderer = fakeRenderer('/@assigned');
+  const page = loadChannelsList([renderer]);
+  await page.init({ gen: 0 });
+  const shadowRoot = renderer.host.shadowRoot;
+  shadowRoot.innerHTML = 'rendered once';
+
+  page.refreshChannelListButtons();
+  assert.equal(shadowRoot.innerHTML, 'rendered once');
+  assert.equal(shadowRoot.badgeFor, '@assigned');
 });

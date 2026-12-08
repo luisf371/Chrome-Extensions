@@ -711,6 +711,25 @@ test('import carries the subscribed flag and keeps live state on merge', () => {
   assert.equal(mergeState.channels['@Live'].subscribed, false);
 });
 
+test('merge folds a differently-cased @handle into the stored channel', () => {
+  const state = {
+    playlists: { a: { id: 'a', name: 'A', color: '#111111', parentId: null, order: 0 } },
+    channels: { '@Creator': { handle: '@Creator', channelId: '', name: 'Creator', updatedAt: 1 } },
+    channelPlaylists: { '@Creator': ['a'] },
+    settings: {}
+  };
+  core.applyImportDataMutation(state, {
+    playlists: { b: { name: 'B', color: '#222222', order: 0 } },
+    channels: { '@creator': { name: 'Creator' } },
+    channelPlaylists: { '@creator': ['b'] },
+    mode: 'merge'
+  }, { now: () => 2 });
+
+  assert.deepEqual(Object.keys(state.channels), ['@Creator']);
+  assert.deepEqual(Object.keys(state.channelPlaylists), ['@Creator']);
+  assert.deepEqual(state.channelPlaylists['@Creator'], ['a', 'b']);
+});
+
 test('handles with non-ASCII letters are valid stored handles', () => {
   assert.equal(core.normalizeStoredHandle('@テスト'), '@テスト');
   assert.equal(core.normalizeStoredHandle('@se%C3%B1or'), null);

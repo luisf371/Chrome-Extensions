@@ -28,14 +28,12 @@
 
   function getSubscriptionsFilterSnapshot() {
     const cards = Array.from(getSubscriptionsGrid()?.querySelectorAll('ytd-rich-item-renderer') || []);
-    let unresolvedCount = 0;
-    cards.forEach((card) => {
-      if (!extractHandleFromCard(card)) {
-        unresolvedCount += 1;
-      }
-    });
+    // Read each card's channel once; applyFilter reuses these.
+    const handles = cards.map(extractHandleFromCard);
+    const unresolvedCount = handles.filter((handle) => !handle).length;
     return {
       cards,
+      handles,
       count: cards.length,
       firstCard: cards[0] || null,
       unresolvedCount
@@ -1343,9 +1341,8 @@
     }
   }
 
-  function applyFilter() {
-    const snapshot = getSubscriptionsFilterSnapshot();
-    const { cards } = snapshot;
+  function applyFilter(snapshot = getSubscriptionsFilterSnapshot()) {
+    const { cards, handles } = snapshot;
 
     if (state.subscriptionsFilterMode === constants.FILTER_MODE_ALL) {
       cards.forEach((card) => {
@@ -1392,8 +1389,8 @@
       });
     }
 
-    cards.forEach((card) => {
-      const handle = globalThis.SYPSharedCore.handleLookupKey(extractHandleFromCard(card));
+    cards.forEach((card, index) => {
+      const handle = globalThis.SYPSharedCore.handleLookupKey(handles[index]);
       let show;
       if (state.subscriptionsFilterMode === constants.FILTER_MODE_EXCLUDE) {
         show = !handle || (
@@ -1466,7 +1463,7 @@
         || currentSnapshot.firstCard !== lastFirstCard
         || currentSnapshot.unresolvedCount !== lastUnresolvedCount
       ) {
-        const filterResult = applyFilter();
+        const filterResult = applyFilter(currentSnapshot);
         lastFilteredCount = filterResult.count;
         lastFirstCard = filterResult.firstCard;
         lastUnresolvedCount = filterResult.unresolvedCount;
