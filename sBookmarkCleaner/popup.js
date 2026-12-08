@@ -12,49 +12,10 @@ const elements = {
   btnDuplicates: document.getElementById('btn-duplicates'),
   btnSort: document.getElementById('btn-sort'),
   btnReport: document.getElementById('btn-report'),
-  themeToggle: document.getElementById('theme-toggle'),
   scanControls: document.getElementById('scan-controls'),
   btnPause: document.getElementById('btn-pause'),
   btnCancel: document.getElementById('btn-cancel')
 };
-
-// =====================
-// i18n Support
-// =====================
-function initI18n() {
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    const key = el.getAttribute('data-i18n');
-    const message = chrome.i18n.getMessage(key);
-    if (message) {
-      if (el.children.length === 0) {
-        el.textContent = message;
-      } else if (el.tagName === 'OPTION') {
-        el.textContent = message;
-      }
-    }
-  });
-}
-
-// Theme Logic (Sync with Report)
-chrome.storage.local.get(['theme'], (result) => {
-  const savedTheme = result.theme || 'dark';
-  document.body.setAttribute('data-theme', savedTheme);
-});
-
-if (elements.themeToggle) {
-    elements.themeToggle.addEventListener('click', () => {
-      const currentTheme = document.body.getAttribute('data-theme');
-      const newTheme = currentTheme === 'light' ? 'dark' : 'light';
-      document.body.setAttribute('data-theme', newTheme);
-      chrome.storage.local.set({ theme: newTheme });
-    });
-}
-
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.theme) {
-    document.body.setAttribute('data-theme', changes.theme.newValue);
-  }
-});
 
 let pollInterval;
 
@@ -110,7 +71,7 @@ function updateUI(state) {
       let modeText = chrome.i18n.getMessage('statusScanning');
       if (state.mode === 'broken') modeText = chrome.i18n.getMessage('statusScanningBroken');
       if (state.mode === 'duplicates') modeText = chrome.i18n.getMessage('statusScanningDuplicates');
-      elements.statusText.textContent = `${modeText} (${Math.round(percentage)}%)`;
+      elements.statusText.textContent = `${modeText} (${percentage}%)`;
     } else {
       // Paused
       elements.btnPause.title = 'Resume';
@@ -121,15 +82,7 @@ function updateUI(state) {
     // Idle - Ensure buttons are enabled immediately
     enableAllActions();
     elements.scanControls.style.display = 'none';
-    
-    if (state.lastScanDateBroken || state.lastScanDateDuplicates) {
-       // "Ready." is not in messages.json, I used statusReady for "Ready to scan."
-       // I'll reuse statusReady for both cases or just use "Ready" text if strict i18n not required for dynamic small texts, 
-       // but better to be consistent. I'll use statusReady for now.
-      elements.statusText.textContent = chrome.i18n.getMessage('statusReady'); 
-    } else {
-      elements.statusText.textContent = chrome.i18n.getMessage('statusReady');
-    }
+    elements.statusText.textContent = chrome.i18n.getMessage('statusReady');
   }
 }
 
@@ -143,12 +96,6 @@ function enableAllActions() {
   elements.btnBroken.disabled = false;
   elements.btnDuplicates.disabled = false;
   elements.btnSort.disabled = false;
-}
-
-function resetButtonLabels() {
-  elements.btnBroken.textContent = chrome.i18n.getMessage('btnFindBroken');
-  elements.btnDuplicates.textContent = chrome.i18n.getMessage('btnFindDuplicates');
-  elements.btnSort.textContent = chrome.i18n.getMessage('btnSortBookmarks');
 }
 
 function pollStatus() {
@@ -218,14 +165,6 @@ elements.btnSort.addEventListener('click', () => {
 
 elements.btnReport.addEventListener('click', () => {
   chrome.runtime.sendMessage({ action: 'openReport' });
-});
-
-document.getElementById('btn-options').addEventListener('click', () => {
-  if (chrome.runtime.openOptionsPage) {
-    chrome.runtime.openOptionsPage();
-  } else {
-    window.open(chrome.runtime.getURL('options.html'));
-  }
 });
 
 // Initialize

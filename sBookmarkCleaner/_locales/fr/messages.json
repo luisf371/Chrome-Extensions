@@ -11,49 +11,9 @@
     "message": "Paramètres du nettoyeur de favoris",
     "description": "Options page title"
   },
-  "optionsSubtitle": {
-    "message": "Configurez vos préférences d'analyse et de tri",
-    "description": "Options page subtitle"
-  },
-  "sectionGeneral": {
-    "message": "Général",
-    "description": "General section tag"
-  },
-  "sectionAppearance": {
-    "message": "Apparence",
-    "description": "Appearance section header"
-  },
-  "sectionAppearanceDesc": {
-    "message": "Personnalisez l'apparence de l'extension.",
-    "description": "Appearance section description"
-  },
-  "optTheme": {
-    "message": "Thème",
-    "description": "Theme option label"
-  },
-  "optThemeHelp": {
-    "message": "Sélectionnez votre thème de couleurs préféré.",
-    "description": "Theme option help text"
-  },
-  "themeDark": {
-    "message": "Sombre",
-    "description": "Dark theme option"
-  },
-  "themeLight": {
-    "message": "Clair",
-    "description": "Light theme option"
-  },
-  "sectionScanning": {
-    "message": "Analyse",
-    "description": "Scanning section tag"
-  },
   "sectionConnection": {
     "message": "Paramètres de connexion",
     "description": "Connection section header"
-  },
-  "sectionConnectionDesc": {
-    "message": "Ajustez la façon dont le nettoyeur se connecte aux sites web pour vérifier leur état.",
-    "description": "Connection section description"
   },
   "optTimeout": {
     "message": "Délai de connexion (secondes)",
@@ -63,29 +23,13 @@
     "message": "Temps d'attente de la réponse du site. Par défaut : 5s. Des valeurs plus basses analysent plus vite mais peuvent signaler des faux positifs pour les sites lents. Recommandé : 3s - 10s.",
     "description": "Timeout option help text"
   },
-  "sectionSorting": {
-    "message": "Tri",
-    "description": "Sorting section tag"
-  },
   "sectionOrganization": {
     "message": "Organisation",
     "description": "Organization section header"
   },
-  "sectionOrganizationDesc": {
-    "message": "Gérez le tri de vos favoris avant l'analyse.",
-    "description": "Organization section description"
-  },
   "optAutoSort": {
     "message": "Trier automatiquement avant l'analyse",
     "description": "Auto sort option label"
-  },
-  "optAutoSortHelp": {
-    "message": "Si activé, les favoris seront triés par ordre alphabétique au début d'une analyse.",
-    "description": "Auto sort option help text"
-  },
-  "optSortScope": {
-    "message": "Portée du tri",
-    "description": "Sort scope option label"
   },
   "scopeParent": {
     "message": "Dossiers parents uniquement",
@@ -95,17 +39,9 @@
     "message": "Dossiers et contenu (récursif)",
     "description": "Recursive scope option"
   },
-  "scopeHelp": {
-    "message": "« Dossiers parents uniquement » trie seulement les dossiers visibles dans la barre/structure du menu. « Récursif » trie tous les dossiers et favoris qu'ils contiennent.",
-    "description": "Scope option help text"
-  },
   "statusSaved": {
     "message": "Enregistré",
     "description": "Status message when saved"
-  },
-  "popupTitle": {
-    "message": "Nettoyeur de favoris",
-    "description": "Popup title"
   },
   "btnFindBroken": {
     "message": "Trouver les liens cassés",

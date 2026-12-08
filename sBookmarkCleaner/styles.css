@@ -181,14 +181,6 @@ main {
   align-items: center;
 }
 
-.section-tag {
-  display: none;
-}
-
-.section-description {
-  display: none;
-}
-
 /* Settings Card */
 .settings-card {
   background: var(--bg-card);
@@ -248,18 +240,6 @@ select:focus {
   outline: 1px solid var(--accent);
   border-color: var(--accent);
   box-shadow: none;
-}
-
-/* Help Text / Tooltips */
-.help-text {
-  display: none;
-}
-
-.inline-help {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-left: 8px;
-  display: inline-block;
 }
 
 /* Tooltip Container */

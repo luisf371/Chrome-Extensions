@@ -11,49 +11,9 @@
     "message": "Configuración del limpiador de marcadores",
     "description": "Options page title"
   },
-  "optionsSubtitle": {
-    "message": "Configura tus preferencias de escaneo y ordenación",
-    "description": "Options page subtitle"
-  },
-  "sectionGeneral": {
-    "message": "General",
-    "description": "General section tag"
-  },
-  "sectionAppearance": {
-    "message": "Apariencia",
-    "description": "Appearance section header"
-  },
-  "sectionAppearanceDesc": {
-    "message": "Personaliza el aspecto de la extensión.",
-    "description": "Appearance section description"
-  },
-  "optTheme": {
-    "message": "Tema",
-    "description": "Theme option label"
-  },
-  "optThemeHelp": {
-    "message": "Selecciona tu tema de color preferido.",
-    "description": "Theme option help text"
-  },
-  "themeDark": {
-    "message": "Oscuro",
-    "description": "Dark theme option"
-  },
-  "themeLight": {
-    "message": "Claro",
-    "description": "Light theme option"
-  },
-  "sectionScanning": {
-    "message": "Escaneo",
-    "description": "Scanning section tag"
-  },
   "sectionConnection": {
     "message": "Configuración de conexión",
     "description": "Connection section header"
-  },
-  "sectionConnectionDesc": {
-    "message": "Ajusta cómo el limpiador se conecta a los sitios web para verificar su estado.",
-    "description": "Connection section description"
   },
   "optTimeout": {
     "message": "Tiempo de espera de conexión (segundos)",
@@ -63,29 +23,13 @@
     "message": "Tiempo de espera para la respuesta del sitio. Por defecto: 5s. Valores bajos escanean más rápido pero pueden reportar falsos positivos en sitios lentos. Recomendado: 3s - 10s.",
     "description": "Timeout option help text"
   },
-  "sectionSorting": {
-    "message": "Ordenación",
-    "description": "Sorting section tag"
-  },
   "sectionOrganization": {
     "message": "Organización",
     "description": "Organization section header"
   },
-  "sectionOrganizationDesc": {
-    "message": "Gestiona cómo se ordenan tus marcadores antes del escaneo.",
-    "description": "Organization section description"
-  },
   "optAutoSort": {
     "message": "Ordenar automáticamente antes de escanear",
     "description": "Auto sort option label"
-  },
-  "optAutoSortHelp": {
-    "message": "Si está activado, los marcadores se ordenarán alfabéticamente cuando comience un escaneo.",
-    "description": "Auto sort option help text"
-  },
-  "optSortScope": {
-    "message": "Alcance de ordenación",
-    "description": "Sort scope option label"
   },
   "scopeParent": {
     "message": "Solo carpetas principales",
@@ -95,17 +39,9 @@
     "message": "Carpetas y contenido (recursivo)",
     "description": "Recursive scope option"
   },
-  "scopeHelp": {
-    "message": "'Solo carpetas principales' ordena solo las carpetas visibles en la barra/estructura del menú. 'Recursivo' ordena todas las carpetas y marcadores dentro de ellas.",
-    "description": "Scope option help text"
-  },
   "statusSaved": {
     "message": "Guardado",
     "description": "Status message when saved"
-  },
-  "popupTitle": {
-    "message": "Limpiador de marcadores",
-    "description": "Popup title"
   },
   "btnFindBroken": {
     "message": "Buscar enlaces rotos",
