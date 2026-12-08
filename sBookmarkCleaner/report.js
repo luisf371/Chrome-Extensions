@@ -16,57 +16,12 @@ const elements = {
   dupCount: document.getElementById('dup-count'),
   deleteDupBtn: document.getElementById('delete-dup-btn'),
   dupActions: document.getElementById('dup-actions'),
-  clearReportBtn: document.getElementById('clear-report-btn'),
-  
-  themeToggle: document.getElementById('themeToggle'),
-  btnOptions: document.getElementById('btn-options')
+  clearReportBtn: document.getElementById('clear-report-btn')
 };
 
 let currentState = null;
 let currentFilter = null; // Filter by status code
 let selectedIds = new Set(); // Store selected IDs globally
-
-// =====================
-// i18n Support
-// =====================
-function initI18n() {
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    const key = el.getAttribute('data-i18n');
-    const message = chrome.i18n.getMessage(key);
-    if (message) {
-      if (el.children.length === 0) {
-        el.textContent = message;
-      } else if (el.tagName === 'OPTION') {
-        el.textContent = message;
-      }
-    }
-  });
-}
-
-// Theme Logic
-// 1. Load saved theme
-chrome.storage.local.get(['theme'], (result) => {
-  const savedTheme = result.theme || 'dark';
-  document.body.setAttribute('data-theme', savedTheme);
-});
-
-// 2. Handle toggle (guarded so one missing element can't abort the whole
-// report script at load time and leave the page un-rendered).
-if (elements.themeToggle) {
-  elements.themeToggle.addEventListener('click', () => {
-    const currentTheme = document.body.getAttribute('data-theme');
-    const newTheme = currentTheme === 'light' ? 'dark' : 'light';
-    document.body.setAttribute('data-theme', newTheme);
-    chrome.storage.local.set({ theme: newTheme });
-  });
-}
-
-// 3. Listen for changes (Sync)
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.theme) {
-    document.body.setAttribute('data-theme', changes.theme.newValue);
-  }
-});
 
 const statusDescriptions = {
   400: 'Bad Request',
@@ -80,8 +35,7 @@ const statusDescriptions = {
   500: 'Internal Server Error',
   502: 'Bad Gateway',
   503: 'Service Unavailable',
-  504: 'Gateway Timeout',
-  'DNS Error': 'DNS Error'
+  504: 'Gateway Timeout'
 };
 
 function render(state) {
@@ -289,14 +243,6 @@ function safeHref(url) {
   return escapeHtml(url);
 }
 
-function getSelectedIds(selector) {
-  // Return from Set for broken, DOM for duplicates
-  if (selector === '.broken-check') {
-    return Array.from(selectedIds);
-  }
-  return Array.from(document.querySelectorAll(selector + ':checked')).map(cb => cb.dataset.id);
-}
-
 // Event Listeners
 
 // Broken Links Events
@@ -399,7 +345,6 @@ elements.ignoreBtn.addEventListener('click', () => {
 });
 
 elements.openBtn.addEventListener('click', () => {
-  const ids = Array.from(selectedIds);
   // Find URLs for selected IDs
   const itemsToOpen = currentState.broken.filter(item => selectedIds.has(item.id));
   
@@ -427,19 +372,11 @@ elements.duplicatesList.addEventListener('change', (e) => {
 });
 
 elements.deleteDupBtn.addEventListener('click', () => {
-  const ids = getSelectedIds('.dup-check');
+  const ids = Array.from(document.querySelectorAll('.dup-check:checked'), cb => cb.dataset.id);
   if (confirm(`Delete ${ids.length} bookmarks?`)) {
     chrome.runtime.sendMessage({ action: 'deleteBookmarks', ids }, () => {
       chrome.runtime.sendMessage({ action: 'getStatus' }, render);
     });
-  }
-});
-
-elements.btnOptions.addEventListener('click', () => {
-  if (chrome.runtime.openOptionsPage) {
-    chrome.runtime.openOptionsPage();
-  } else {
-    window.open(chrome.runtime.getURL('options.html'));
   }
 });
 

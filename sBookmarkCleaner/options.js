@@ -1,7 +1,6 @@
 // options.js
 
 const elements = {
-  themeToggle: document.getElementById('themeToggle'),
   timeoutInput: document.getElementById('timeout-input'),
   sortCheck: document.getElementById('sort-check'),
   sortScopeContainer: document.getElementById('sort-scope-container'),
@@ -10,56 +9,10 @@ const elements = {
 
 // Defaults
 const defaults = {
-  theme: 'dark',
   scanTimeout: 5000,
   autoSort: false,
   sortScope: 'parent' // 'parent' or 'recursive'
 };
-
-// =====================
-// i18n Support
-// =====================
-function initI18n() {
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    const key = el.getAttribute('data-i18n');
-    const message = chrome.i18n.getMessage(key);
-    if (message) {
-      if (el.children.length === 0) {
-        el.textContent = message;
-      } else if (el.tagName === 'OPTION') {
-        el.textContent = message;
-      }
-    }
-  });
-  
-  const titleMsg = chrome.i18n.getMessage('extName');
-  if (titleMsg) {
-    document.title = titleMsg + ' - ' + chrome.i18n.getMessage('optionsTitle');
-  }
-}
-
-// =====================
-// Theme Support
-// =====================
-function initTheme() {
-  chrome.storage.local.get(['theme'], (result) => {
-    const theme = result.theme || defaults.theme;
-    applyTheme(theme);
-  });
-  
-  if (elements.themeToggle) {
-    elements.themeToggle.addEventListener('click', () => {
-      const currentTheme = document.body.getAttribute('data-theme') || 'dark';
-      const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-      applyTheme(newTheme);
-      saveSetting('theme', newTheme);
-    });
-  }
-  
-  function applyTheme(theme) {
-    document.body.setAttribute('data-theme', theme);
-  }
-}
 
 // =====================
 // Toast Notification
@@ -71,8 +24,6 @@ function showToast(message, type = 'success') {
   const toast = document.getElementById('toast');
   const toastIcon = toast.querySelector('.toast-icon');
   const toastMessage = toast.querySelector('.toast-message');
-  
-  if (!toast) return;
 
   if (toastTimeout) clearTimeout(toastTimeout);
   
@@ -108,11 +59,7 @@ let saveTimeout = null;
 
 function saveSetting(key, value) {
   chrome.storage.local.set({ [key]: value }, () => {
-    // Only show toast for non-theme changes to avoid visual clutter on toggle
-    if (key !== 'theme') {
-        const msg = chrome.i18n.getMessage('statusSaved') || 'Saved';
-        showToast(msg, 'success');
-    }
+    showToast(chrome.i18n.getMessage('statusSaved') || 'Saved', 'success');
   });
 }
 
@@ -182,7 +129,10 @@ function toggleSortScope(enabled) {
 // =====================
 document.addEventListener('DOMContentLoaded', () => {
   initI18n();
-  initTheme();
+  const titleMsg = chrome.i18n.getMessage('extName');
+  if (titleMsg) {
+    document.title = titleMsg + ' - ' + chrome.i18n.getMessage('optionsTitle');
+  }
   restoreOptions();
 
   // Render the version badge from the manifest so it never drifts out of sync.

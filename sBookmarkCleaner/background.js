@@ -3,7 +3,6 @@
 let scanState = {
   isScanning: false,
   mode: null,      // 'broken' or 'duplicates'
-  total: 0,
   currentIndex: 0, // Pointer for resume capability
   broken: [],      // Array of { id, title, url, status, path }
   duplicates: {},  // Object map: url -> Array of { id, title, path }
@@ -122,12 +121,8 @@ async function startSort(scope = null) {
       scope = settings.sortScope || 'parent';
     }
     const tree = await chrome.bookmarks.getTree();
-    // tree[0] is the root. Its children are "Bookmarks Bar", "Other Bookmarks", etc.
-    // We usually want to sort the contents of those roots.
-    // If scope is 'recursive', we go deep.
-    // If scope is 'parent', we only sort the immediate children of the main roots (level 1).
-    
-    // Actually, tree[0] children are the roots. We iterate them.
+    // tree[0] is the root; its children are "Bookmarks Bar", "Other Bookmarks",
+    // etc. 'parent' sorts only their direct children, 'recursive' goes deep.
     if (tree[0].children) {
       for (const root of tree[0].children) {
         await sortTree(root, scope === 'recursive');
@@ -147,7 +142,6 @@ async function startScan(mode) {
   // progress interval, and the scan looks dead.
   scanState.isScanning = true;
   scanState.mode = mode;
-  scanState.total = 0;
   scanState.currentIndex = 0;
   queue = [];
   if (mode === 'broken') {
@@ -180,7 +174,6 @@ async function startScan(mode) {
       queue = queue.filter(item => /^https?:\/\//i.test(item.url));
     }
 
-    scanState.total = queue.length;
     await chrome.storage.local.set({ scanState, scanQueue: queue });
 
     // 3. Create the keep-alive alarm BEFORE the long-running auto-sort, so a
@@ -247,28 +240,18 @@ async function processQueue() {
       } else if (scanState.mode === 'broken') {
         // 2. Check Validity (http/https only)
         if (item.url.startsWith('http')) {
-           try {
-            // Use stored timeout or default
-            const timeout = scanState.timeout || 5000;
-            const status = await checkUrl(item.url, timeout);
-            // Offline: stop without advancing; the keep-alive alarm retries
-            // this item every 30 s until the connection is back.
-            if (status === 'Offline') break;
-            if (isBroken(status)) {
-              scanState.broken.push({
-                id: item.id,
-                title: item.title,
-                url: item.url,
-                status: status,
-                path: item.path
-              });
-            }
-          } catch (err) {
+          // Use stored timeout or default
+          const timeout = scanState.timeout || 5000;
+          const status = await checkUrl(item.url, timeout);
+          // Offline: stop without advancing; the keep-alive alarm retries
+          // this item every 30 s until the connection is back.
+          if (status === 'Offline') break;
+          if (isBroken(status)) {
             scanState.broken.push({
               id: item.id,
               title: item.title,
               url: item.url,
-              status: 'DNS Error',
+              status: status,
               path: item.path
             });
           }
@@ -302,7 +285,6 @@ async function processQueue() {
 async function cancelScan() {
   scanState.isScanning = false;
   queue = [];
-  scanState.total = 0;
   scanState.currentIndex = 0;
   scanState.mode = null;
   // We do NOT clear the results found so far, so the user can see them.
@@ -351,9 +333,6 @@ async function completeScan() {
 
 async function sortTree(node, recursive = true) {
   if (node.children) {
-    // If it's the root (0), we don't sort it itself, we sort its children (processed in startSort)
-    // But here we are passed a node.
-    
     const folders = node.children.filter(child => child.children);
     const bookmarks = node.children.filter(child => !child.children);
 
@@ -366,10 +345,8 @@ async function sortTree(node, recursive = true) {
       // Always move into the target position: after the first move, the live
       // index of siblings shifts, so the snapshot's child.index is stale and
       // can no longer be trusted to decide whether a move is needed.
-      if (node.id !== '0') {
-         await chrome.bookmarks.move(child.id, { index: i, parentId: node.id });
-      }
-      
+      await chrome.bookmarks.move(child.id, { index: i, parentId: node.id });
+
       // Recurse only if requested
       if (recursive && child.children) {
         await sortTree(child, true);
@@ -467,17 +444,12 @@ async function recheckBookmarks(ids) {
   const itemsToCheck = scanState.broken.filter(b => ids.includes(b.id));
   
   for (const item of itemsToCheck) {
-    try {
-      const status = await checkUrl(item.url);
-      if (status === 200) {
-        scanState.broken = scanState.broken.filter(b => b.id !== item.id);
-        results.fixed.push(item.id);
-      } else {
-        if (status !== 'Offline') item.status = status;
-        results.stillBroken.push(item.id);
-      }
-    } catch (err) {
-      item.status = 'DNS Error';
+    const status = await checkUrl(item.url);
+    if (status === 200) {
+      scanState.broken = scanState.broken.filter(b => b.id !== item.id);
+      results.fixed.push(item.id);
+    } else {
+      if (status !== 'Offline') item.status = status;
       results.stillBroken.push(item.id);
     }
   }
@@ -496,13 +468,7 @@ async function deleteBookmarks(ids) {
     try {
       await chrome.bookmarks.remove(id);
       results.success.push(id);
-      scanState.broken = scanState.broken.filter(b => b.id !== id);
-      
-      // Update duplicates
-      for (const url in scanState.duplicates) {
-        scanState.duplicates[url] = scanState.duplicates[url].filter(d => d.id !== id);
-        if (scanState.duplicates[url].length <= 1) delete scanState.duplicates[url];
-      }
+      removeFromResults(id);
     } catch (e) {
       results.failed.push(id);
     }
@@ -511,7 +477,8 @@ async function deleteBookmarks(ids) {
   return results;
 }
 
-chrome.bookmarks.onRemoved.addListener((id) => stateReady.then(() => {
+// Drop a bookmark from the scan results; returns true if anything changed.
+function removeFromResults(id) {
   let stateChanged = false;
   const initialBrokenCount = scanState.broken.length;
   scanState.broken = scanState.broken.filter(b => b.id !== id);
@@ -525,7 +492,11 @@ chrome.bookmarks.onRemoved.addListener((id) => stateReady.then(() => {
       if (scanState.duplicates[url].length <= 1) delete scanState.duplicates[url];
     }
   }
-  if (stateChanged) chrome.storage.local.set({ scanState });
+  return stateChanged;
+}
+
+chrome.bookmarks.onRemoved.addListener((id) => stateReady.then(() => {
+  if (removeFromResults(id)) chrome.storage.local.set({ scanState });
 }));
 
 // --- Lifecycle Handlers ---
