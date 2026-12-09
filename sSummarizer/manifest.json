@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "2.0",
+  "version": "2.1",
   "author": "extension@tekky.cc",
   "description": "__MSG_extDescription__",
   "homepage_url": "https://tekky.cc/",
@@ -43,5 +43,13 @@
   },
   "background": {
     "service_worker": "background.js"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+S",
+        "mac": "MacCtrl+Shift+S"
+      }
+    }
   }
 }

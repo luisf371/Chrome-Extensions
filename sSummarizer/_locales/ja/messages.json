@@ -195,7 +195,7 @@
     "description": "Timestamp prompt label"
   },
   "helpTimestampPrompt": {
-    "message": "これらの指示はタイムスタンプが有効な場合にのみシステムプロンプトに追加されます。",
+    "message": "この指示は、タイムスタンプが有効な YouTube ページでのみシステムプロンプトに追加されます。",
     "description": "Timestamp prompt help"
   },
   "labelSubtitleType": {
@@ -235,7 +235,7 @@
     "description": "Max comments label"
   },
   "helpMaxComments": {
-    "message": "含めるトップレベルスレッドの最大数（1-100）。",
+    "message": "含めるトップレベルスレッドの最大数（1-500）。",
     "description": "Max comments help"
   },
   "labelReplyDepth": {
@@ -425,5 +425,77 @@
   "tooltipIsDefault": {
     "message": "デフォルトのコマンド: ツールバーのアイコンをクリックしたときに実行されます。クリックして解除します。",
     "description": "Tooltip for the active default-command star button"
+  },
+  "setupCardTitle": {
+    "message": "AI プロバイダーを接続",
+    "description": "First-run setup card title"
+  },
+  "setupCardBodyKey": {
+    "message": "設定で API キーを追加すると、Web ページ、YouTube 動画、Reddit スレッドの要約を開始できます。",
+    "description": "First-run setup card missing key message"
+  },
+  "setupCardBodyEndpoint": {
+    "message": "要約する前に、設定でプロバイダーのエンドポイント設定を完了してください。",
+    "description": "First-run setup card missing endpoint message"
+  },
+  "setupCardPrivacy": {
+    "message": "API キーはブラウザのローカルストレージに保存され、選択したプロバイダーにのみ送信されます。",
+    "description": "First-run setup card privacy note"
+  },
+  "btnOpenSettings": {
+    "message": "設定を開く",
+    "description": "Open extension settings button"
+  },
+  "cachedBannerLabel": {
+    "message": "保存済みの要約",
+    "description": "Label shown on cached summary banner"
+  },
+  "btnRefreshSummary": {
+    "message": "再生成",
+    "description": "Button to regenerate a cached summary"
+  },
+  "cardShortcut": {
+    "message": "キーボードショートカット",
+    "description": "Keyboard shortcut card title"
+  },
+  "helpShortcut": {
+    "message": "ツールバーアイコンをクリックせずに要約を実行します。Chrome の拡張機能ショートカット設定から変更できます。",
+    "description": "Keyboard shortcut help text"
+  },
+  "btnCustomizeShortcut": {
+    "message": "ショートカットを変更",
+    "description": "Button to open Chrome shortcuts page"
+  },
+  "shortcutNotSet": {
+    "message": "未設定",
+    "description": "Shown when no keyboard shortcut is bound"
+  },
+  "cardHistory": {
+    "message": "要約履歴",
+    "description": "Summary history card title"
+  },
+  "labelSummaryHistory": {
+    "message": "直近25件の要約をローカルに保存",
+    "description": "Toggle label for saving local summary history"
+  },
+  "helpSummaryHistory": {
+    "message": "同じページを再度開いたり更新したりしたとき、API を再呼び出しせずに保存済みの要約を表示します。",
+    "description": "Help text for summary history"
+  },
+  "btnClearHistory": {
+    "message": "履歴を削除",
+    "description": "Button to clear saved summary history"
+  },
+  "statusHistoryCleared": {
+    "message": "要約履歴を削除しました",
+    "description": "Toast shown after clearing summary history"
+  },
+  "labelCondenseTimestamps": {
+    "message": "タイムスタンプを15秒ごとにまとめる",
+    "description": "Toggle label for 15-second YouTube timestamp grouping"
+  },
+  "helpCondenseTimestamps": {
+    "message": "字幕の毎行ではなく15秒ごとに1つのタイムスタンプを挿入し、トークン消費と API コストを削減します。",
+    "description": "Help text for 15-second YouTube timestamp grouping"
   }
 }

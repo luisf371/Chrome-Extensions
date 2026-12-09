@@ -203,7 +203,7 @@
     "description": "Timestamp prompt label"
   },
   "helpTimestampPrompt": {
-    "message": "These instructions are appended to the system prompt only when timestamps are enabled.",
+    "message": "These instructions are appended to the system prompt only on YouTube pages when timestamps are enabled.",
     "description": "Timestamp prompt help"
   },
   "labelSubtitleType": {
@@ -243,7 +243,7 @@
     "description": "Max comments label"
   },
   "helpMaxComments": {
-    "message": "Maximum number of top-level threads to include (1-100).",
+    "message": "Maximum number of top-level threads to include (1-500).",
     "description": "Max comments help"
   },
   "labelReplyDepth": {
@@ -425,5 +425,77 @@
   "menuSummarizeSelection": {
     "message": "Summarize selection",
     "description": "Label for the summarize selection context menu item"
+  },
+  "setupCardTitle": {
+    "message": "Connect an AI provider",
+    "description": "First-run setup card title"
+  },
+  "setupCardBodyKey": {
+    "message": "Add your API key in Settings to start summarizing pages, YouTube videos, and Reddit threads.",
+    "description": "First-run setup card missing key message"
+  },
+  "setupCardBodyEndpoint": {
+    "message": "Finish configuring your provider endpoint in Settings before summarizing.",
+    "description": "First-run setup card missing endpoint message"
+  },
+  "setupCardPrivacy": {
+    "message": "Your key stays in local browser storage and is sent only to the provider you choose.",
+    "description": "First-run setup card privacy note"
+  },
+  "btnOpenSettings": {
+    "message": "Open Settings",
+    "description": "Open extension settings button"
+  },
+  "cachedBannerLabel": {
+    "message": "Saved summary",
+    "description": "Label shown on cached summary banner"
+  },
+  "btnRefreshSummary": {
+    "message": "Refresh",
+    "description": "Button to regenerate a cached summary"
+  },
+  "cardShortcut": {
+    "message": "Keyboard Shortcut",
+    "description": "Keyboard shortcut card title"
+  },
+  "helpShortcut": {
+    "message": "Trigger a summary without clicking the toolbar icon. You can remap this anytime in Chrome extension shortcuts.",
+    "description": "Keyboard shortcut help text"
+  },
+  "btnCustomizeShortcut": {
+    "message": "Customize Shortcut",
+    "description": "Button to open Chrome shortcuts page"
+  },
+  "shortcutNotSet": {
+    "message": "Not set",
+    "description": "Shown when no keyboard shortcut is bound"
+  },
+  "cardHistory": {
+    "message": "Summary History",
+    "description": "Summary history card title"
+  },
+  "labelSummaryHistory": {
+    "message": "Save Last 25 Summaries Locally",
+    "description": "Toggle label for saving local summary history"
+  },
+  "helpSummaryHistory": {
+    "message": "Reopening or refreshing a page shows its saved summary locally without calling the API again.",
+    "description": "Help text for summary history"
+  },
+  "btnClearHistory": {
+    "message": "Clear History",
+    "description": "Button to clear saved summary history"
+  },
+  "statusHistoryCleared": {
+    "message": "Summary history cleared",
+    "description": "Toast shown after clearing summary history"
+  },
+  "labelCondenseTimestamps": {
+    "message": "Group Timestamps (Every 15s)",
+    "description": "Toggle label for 15-second YouTube timestamp grouping"
+  },
+  "helpCondenseTimestamps": {
+    "message": "Places one timestamp every 15 seconds instead of every caption line to reduce token usage and API cost.",
+    "description": "Help text for 15-second YouTube timestamp grouping"
   }
 }

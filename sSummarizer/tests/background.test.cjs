@@ -15,11 +15,11 @@ const ended = content => sse(delta(content)) + sse('[DONE]');
 
 function worker(overrides = {}) {
   const messages = [], fetches = [], timers = new Map(), sessionData = {}, badges = [];
-  let timerId = 0, now = 0;
+  let timerId = 0, now = 0, openedOptions = 0;
   const settings = { apiUrl: 'https://example.invalid/chat/completions', apiKey: 'synthetic-key', apiProvider: 'openai', model: 'test', ...overrides.settings };
   const area = data => ({ get: async () => ({ ...data }), set: async values => Object.assign(data, values), remove: async keys => { for (const key of [keys].flat()) delete data[key]; } });
   const chrome = {
-    runtime: { id: 'test-extension', onConnect: event(), onInstalled: event(), onStartup: event(), onMessage: event(), lastError: null },
+    runtime: { id: 'test-extension', onConnect: event(), onInstalled: event(), onStartup: event(), onMessage: event(), openOptionsPage: async () => { openedOptions++; }, lastError: null },
     storage: { local: { ...area(settings), get: overrides.getSettings || (async () => settings) }, session: area(sessionData), onChanged: event() },
     tabs: { onRemoved: event(), onUpdated: event(), sendMessage(tab, message, options, callback) { messages.push(JSON.parse(JSON.stringify({ tab, ...message }))); (callback || options)(overrides.uiReply?.(message) || { success: true }); } },
     scripting: { executeScript: overrides.executeScript || (async () => [{ result: 'source text', documentId: 'doc-7' }]) },
@@ -34,7 +34,7 @@ function worker(overrides = {}) {
   vm.runInContext(fs.readFileSync(path.join(sourceRoot, 'background.js'), 'utf8'), context);
   const run = code => vm.runInContext(code, context);
   run('tabIdMap.set(1, 7)');
-  return { context, chrome, messages, fetches, timers, sessionData, badges, run,
+  return { context, chrome, messages, fetches, timers, sessionData, badges, settings, get openedOptions() { return openedOptions; }, run,
     call: (text = 'source text', opts = {}) => context.makeApiCall(text, 1, opts.prompt || null, null, { operationId: opts.operationId || 'operation-1' }),
     fire(ms) { for (const [id, timer] of [...timers]) if (ms === undefined || timer.ms === ms) { timers.delete(id); timer.fn(); } },
     advance(ms) { now += ms; for (const [id, timer] of [...timers]) if (timer.due <= now) { timers.delete(id); timer.fn(); } }
@@ -677,6 +677,165 @@ test('typing a slash command prompt does not rebuild the right-click menu', asyn
   change([{ command: 'tldr', prompt: 'ab' }], [{ command: 'tl', prompt: 'ab' }]);
   await drain();
   assert.equal(rebuilds, 1);
+});
+
+test('timestampPrompt is included only on YouTube pages when includeTimestamps is enabled', async () => {
+  const sysPromptFor = async (url) => {
+    const w = worker({ settings: { includeTimestamps: true, timestampPrompt: 'YT_TS_MARKER' } });
+    await w.context.handleIconClick({ id: 7, url });
+    const body = JSON.parse(w.fetches[0].body);
+    return body.messages.find(m => m.role === 'system')?.content || '';
+  };
+  assert.match(await sysPromptFor('https://www.youtube.com/watch?v=abc123'), /YT_TS_MARKER/);
+  assert.match(await sysPromptFor('https://www.youtube.com/shorts/xyz789'), /YT_TS_MARKER/);
+  assert.doesNotMatch(await sysPromptFor('https://example.com/article'), /YT_TS_MARKER/);
+  assert.doesNotMatch(await sysPromptFor('https://www.reddit.com/r/js/comments/123/post/'), /YT_TS_MARKER/);
+});
+
+test('missing API key shows setup card without scraping or calling provider, while debug mode still runs', async () => {
+  const scripts = [];
+  const w = worker({
+    settings: { apiKey: '', enableDebugMode: false },
+    executeScript: async params => { scripts.push(params); return [{ result: 'page body', documentId: 'doc-7' }]; }
+  });
+  await w.context.handleIconClick({ id: 7, url: 'https://example.com/article' });
+  assert.equal(w.fetches.length, 0);
+  assert.equal(scripts.some(s => (s.files || []).includes('scripts/content-scraper.js')), false, 'must not scrape before checking API key');
+  const setup = w.messages.find(m => m.action === 'showSetupCard');
+  assert.ok(setup, 'setup card must be shown');
+  assert.equal(setup.reason, 'missing_key');
+  assert.equal(setup.provider, 'openai');
+
+  const dbgScripts = [];
+  const dbg = worker({
+    settings: { apiKey: '', enableDebugMode: true },
+    executeScript: async params => { dbgScripts.push(params); return [{ result: 'page body', documentId: 'doc-7' }]; }
+  });
+  await dbg.context.handleIconClick({ id: 7, url: 'https://example.com/article' });
+  assert.equal(dbgScripts.some(s => (s.files || []).includes('scripts/content-scraper.js')), true, 'debug mode must still scrape without a key');
+  assert.ok(dbg.messages.some(m => m.content?.includes('[DEBUG MODE]')));
+});
+
+test('openOptionsPage message validates sender before opening settings', async () => {
+  const w = worker();
+  const badReply = deferred();
+  w.chrome.runtime.onMessage.listeners[0]({ action: 'openOptionsPage' }, { id: 'other-ext', tab: { id: 7 }, frameId: 0 }, badReply.resolve);
+  assert.equal((await badReply.promise).success, false);
+  assert.equal(w.openedOptions, 0);
+
+  const subFrameReply = deferred();
+  w.chrome.runtime.onMessage.listeners[0]({ action: 'openOptionsPage' }, { id: 'test-extension', tab: { id: 7 }, frameId: 2 }, subFrameReply.resolve);
+  assert.equal((await subFrameReply.promise).success, false);
+  assert.equal(w.openedOptions, 0);
+
+  const okReply = deferred();
+  w.chrome.runtime.onMessage.listeners[0]({ action: 'openOptionsPage' }, { id: 'test-extension', tab: { id: 7 }, frameId: 0 }, okReply.resolve);
+  assert.equal((await okReply.promise).success, true);
+  assert.equal(w.openedOptions, 1);
+});
+
+test('providerConfigs stores and resolves per-provider keys and models separately', async () => {
+  const w = worker({
+    settings: {
+      apiProvider: 'anthropic',
+      apiKey: 'old-openai-key',
+      model: 'gpt-5.2',
+      providerConfigs: {
+        openai: { apiKey: 'sk-openai-123456', model: 'gpt-5.2', apiUrl: 'https://api.openai.com/v1/chat/completions' },
+        anthropic: { apiKey: 'sk-ant-987654', model: 'claude-sonnet-4-6', apiUrl: 'https://api.anthropic.com/v1/messages' }
+      }
+    }
+  });
+  await settles(w.call());
+  assert.equal(w.fetches[0].url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(w.fetches[0].headers['x-api-key'], 'sk-ant-987654');
+  assert.equal(JSON.parse(w.fetches[0].body).model, 'claude-sonnet-4-6');
+});
+
+test('normalizeHistoryUrl preserves YouTube video IDs while stripping tracking params and hashes', () => {
+  const w = worker();
+  const norm = url => w.context.normalizeHistoryUrl(url);
+  assert.equal(norm('https://www.youtube.com/watch?v=abc123&t=42s&si=xyz'), 'https://www.youtube.com/watch?v=abc123');
+  assert.equal(norm('https://m.youtube.com/shorts/short99?feature=share'), 'https://www.youtube.com/shorts/short99');
+  assert.equal(norm('https://Example.COM/post/?utm_source=x&id=2&fbclid=1#comments'), 'https://example.com/post?id=2');
+  assert.equal(norm('chrome://settings'), null);
+});
+
+test('local summary history caches up to 25 URLs, serves cached summaries without network calls, and supports Refresh', async () => {
+  const w = worker({
+    fetch: async () => new Response(ended('Fresh summary text'))
+  });
+  await w.context.handleIconClick({ id: 7, url: 'https://example.com/story?utm_medium=social#top', title: 'Story' }, null, 'Bullets', 'bullets');
+  assert.equal(w.fetches.length, 1);
+  assert.equal(w.settings.summaryHistory.length, 1);
+  assert.equal(w.settings.summaryHistory[0].url, 'https://example.com/story');
+  assert.equal(w.settings.summaryHistory[0].summary, 'Fresh summary text');
+
+  // Re-opening same URL with same command serves cached summary with 0 extra fetches or scrapes.
+  w.messages.length = 0;
+  await w.context.handleIconClick({ id: 7, url: 'https://example.com/story#section', title: 'Story' }, null, 'Bullets', 'bullets');
+  assert.equal(w.fetches.length, 1, 'cached summary must avoid a second API call');
+  const cachedMsg = w.messages.find(m => m.action === 'renderCachedSummary');
+  assert.ok(cachedMsg);
+  assert.equal(cachedMsg.summary, 'Fresh summary text');
+
+  // Different slash command bypasses cache and stores separately.
+  await w.context.handleIconClick({ id: 7, url: 'https://example.com/story', title: 'Story' }, null, 'TLDR', 'tldr');
+  assert.equal(w.fetches.length, 2);
+
+  // Refresh (regenerateSummary) bypasses cache and updates the entry.
+  const created = w.messages.find(m => m.action === 'createFloatingWindow');
+  const reply = deferred();
+  w.chrome.runtime.onMessage.listeners[0](
+    { action: 'regenerateSummary', uniqueId: created.uniqueId, operationId: 'regen-1' },
+    { id: 'test-extension', tab: { id: 7, url: 'https://example.com/story', title: 'Story' }, frameId: 0, documentId: 'doc-7' },
+    reply.resolve
+  );
+  assert.equal((await reply.promise).success, true);
+  await drain();
+  assert.equal(w.fetches.length, 3);
+
+  // Cap at 25 entries.
+  for (let i = 0; i < 28; i++) {
+    await w.context.saveSummaryToHistory({ url: `https://example.com/p/${i}`, rawUrl: `https://example.com/p/${i}`, summary: `S${i}` });
+  }
+  assert.equal(w.settings.summaryHistory.length, 25);
+
+  // Disabling history bypasses cache lookup and storage.
+  w.settings.enableSummaryHistory = false;
+  await w.context.handleIconClick({ id: 7, url: 'https://example.com/p/27', title: 'P27' });
+  assert.equal(w.fetches.length, 4);
+});
+
+test('right-click Summarize selection applies the starred default slash command', async () => {
+  const w = worker({
+    settings: {
+      slashCommands: [
+        { id: '1', command: 'tldr', prompt: 'SHORT_TLDR_PROMPT', isDefault: false },
+        { id: '2', command: 'bullets', prompt: 'STARRED_BULLETS_PROMPT', isDefault: true }
+      ]
+    }
+  });
+  w.chrome.contextMenus.onClicked.listeners[0](
+    { menuItemId: 'summarize-selection', selectionText: 'Selected paragraph' },
+    { id: 7, url: 'https://example.com/article' }
+  );
+  await drain();
+  assert.equal(w.fetches.length, 1);
+  const sys = JSON.parse(w.fetches[0].body).messages.find(m => m.role === 'system')?.content || '';
+  assert.match(sys, /STARRED_BULLETS_PROMPT/);
+  assert.ok(w.messages.some(m => m.action === 'appendToFloatingWindow' && m.content?.includes('/bullets')));
+
+  // Falls back cleanly when no command is starred.
+  w.settings.slashCommands = [{ id: '1', command: 'tldr', prompt: 'SHORT_TLDR_PROMPT', isDefault: false }];
+  w.chrome.contextMenus.onClicked.listeners[0](
+    { menuItemId: 'summarize-selection', selectionText: 'Second paragraph' },
+    { id: 7, url: 'https://example.com/article' }
+  );
+  await drain();
+  assert.equal(w.fetches.length, 2);
+  const sys2 = JSON.parse(w.fetches[1].body).messages.find(m => m.role === 'system')?.content || '';
+  assert.doesNotMatch(sys2, /STARRED_BULLETS_PROMPT/);
 });
 
 (async () => {

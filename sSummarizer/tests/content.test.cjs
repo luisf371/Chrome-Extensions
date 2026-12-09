@@ -9,7 +9,7 @@ const source = fs.readFileSync(path.join(__dirname, '../content.js'), 'utf8').re
 const plain = value => JSON.parse(JSON.stringify(value));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function harness({ storage, sendError, sendResponse = { success: true }, commands = [{ command: 'outline', prompt: 'Make an outline' }] } = {}) {
+function harness({ storage, sendError, sendResponse = { success: true }, commands = [{ command: 'outline', prompt: 'Make an outline' }], location = null, video = null } = {}) {
   const nodes = new Map();
   class Element {
     constructor() {
@@ -67,8 +67,8 @@ function harness({ storage, sendError, sendResponse = { success: true }, command
     }
   };
   const context = vm.createContext({
-    window: { innerWidth: 1200, innerHeight: 800 },
-    document: { body: new Element(), createElement: () => new Element() },
+    window: { innerWidth: 1200, innerHeight: 800, ...(location ? { location } : {}) },
+    document: { body: new Element(), createElement: () => new Element(), querySelector: sel => (video && sel.includes('video') ? video : null) },
     chrome: { runtime, i18n: { getMessage: () => '' }, storage: { local: {
       get(keys, callback) {
         if (callback) callback({ slashCommands: commands });
@@ -336,4 +336,104 @@ test('typing a command that is a prefix of another does not lock it early', asyn
   input.value = '/tldr';
   input.fire('input');
   assert.equal(input.readOnly, true, '/tldr locks on its exact match');
+});
+
+test('YouTube timestamp chips linkify safely, ignore code blocks, and stay off non-YouTube pages', async () => {
+  const convert = markdownConverter();
+  const ytHtml = convert('- Intro [03:45]\n- Deep dive (3:45)\n- Long [01:02:30]\n- Span [00:45 - 02:15]\n- Code `[04:20]` and bad [12:75]\n```\n[05:00]\n```', { linkifyTimestamps: true });
+  assert.match(ytHtml, /<button type="button" class="ts-chip" data-ts="225">03:45<\/button>/);
+  assert.match(ytHtml, /<button type="button" class="ts-chip" data-ts="225">3:45<\/button>/);
+  assert.match(ytHtml, /<button type="button" class="ts-chip" data-ts="3750">01:02:30<\/button>/);
+  assert.match(ytHtml, /<button type="button" class="ts-chip" data-ts="45">00:45<\/button> - <button type="button" class="ts-chip" data-ts="135">02:15<\/button>/);
+  assert.match(ytHtml, /<code>\[04:20\]<\/code>/);
+  assert.doesNotMatch(ytHtml, /data-ts="260"/);
+  assert.doesNotMatch(ytHtml, /data-ts="300"/);
+  assert.match(ytHtml, /\[12:75\]/);
+
+  const nonYt = harness({ location: { hostname: 'example.com', pathname: '/watch' } });
+  await nonYt.mount();
+  nonYt.start();
+  nonYt.message({ action: 'appendToFloatingWindow', content: 'At [03:45] <button onclick="alert(1)">bad</button>', isDelta: true });
+  nonYt.message({ action: 'streamEnd', fullResponse: 'done' });
+  const nonYtHtml = nonYt.node('content').innerHTML;
+  assert.doesNotMatch(nonYtHtml, /class="ts-chip"/);
+  assert.match(nonYtHtml, /&lt;button onclick="alert\(1\)"&gt;bad&lt;\/button&gt;/);
+});
+
+test('clicking a YouTube timestamp chip seeks and clamps the live video player', async () => {
+  let played = 0;
+  const video = { currentTime: 0, duration: 300, paused: true, play: async () => { played++; } };
+  const h = harness({ location: { hostname: 'www.youtube.com', pathname: '/watch' }, video });
+  await h.mount();
+  h.start();
+  h.message({ action: 'appendToFloatingWindow', content: 'Jump [03:45] and past [09:00]', isDelta: true });
+  h.message({ action: 'streamEnd', fullResponse: 'done' });
+  assert.match(h.node('content').innerHTML, /<button type="button" class="ts-chip" data-ts="225">03:45<\/button>/);
+
+  const chipTarget = ts => ({ closest: sel => (sel.includes('ts-chip') ? { dataset: { ts } } : null) });
+  h.node('content').fire('click', { isTrusted: false, target: chipTarget('225') });
+  assert.equal(video.currentTime, 0, 'untrusted click must not seek');
+
+  h.node('content').fire('click', { isTrusted: true, target: chipTarget('225') });
+  assert.equal(video.currentTime, 225);
+  assert.equal(played, 1);
+
+  h.node('content').fire('click', { isTrusted: true, target: chipTarget('540') });
+  assert.equal(video.currentTime, 300, 'seek clamps to video duration');
+});
+
+test('showSetupCard hides chat, renders Open Settings button, and handles trusted clicks', async () => {
+  const h = harness();
+  await h.mount();
+  h.message({ action: 'showSetupCard', provider: 'anthropic', reason: 'missing_key' });
+  assert.equal(h.context.state.activeStreams.size, 0);
+  assert.equal(h.node('chat-area').style.display, 'none');
+  assert.match(h.node('content').innerHTML, /Anthropic Claude/);
+  const openBtn = h.node('open-settings-btn');
+  assert.ok(openBtn);
+  openBtn.fire('click', { isTrusted: false });
+  assert.equal(h.sent.length, 0);
+  openBtn.fire('click', { isTrusted: true });
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].action, 'openOptionsPage');
+});
+
+test('renderCachedSummary shows cached banner, enables follow-ups, and Refresh triggers regenerateSummary', async () => {
+  const h = harness();
+  await h.mount();
+  h.message({
+    action: 'renderCachedSummary',
+    summary: 'Cached bullets here',
+    savedAt: Date.now() - 120000,
+    commandName: 'bullets',
+    originalContext: 'Saved summary context'
+  });
+  assert.equal(h.node('cached-banner').style.display, 'flex');
+  assert.match(h.node('cached-banner-text').textContent, /Saved summary/);
+  assert.match(h.node('content').innerHTML, /Cached bullets here/);
+  assert.equal(h.node('chat-input').disabled, false);
+
+  h.node('refresh-summary-btn').fire('click', { isTrusted: false });
+  assert.equal(h.sent.length, 0);
+
+  h.node('refresh-summary-btn').fire('click', { isTrusted: true });
+  assert.equal(h.node('cached-banner').style.display, 'none');
+  assert.equal(h.node('loading-overlay').style.display, 'flex', 'loading overlay must survive innerHTML renders');
+  assert.equal(h.node('chat-input').disabled, true);
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].action, 'regenerateSummary');
+  assert.ok(h.sent[0].operationId);
+});
+
+test('loading overlay hides on the first streamed delta while staying visible during pre-stream headers', async () => {
+  const h = harness();
+  await h.mount();
+  assert.equal(h.node('loading-overlay').style.display, 'flex');
+
+  h.start();
+  h.message({ action: 'appendToFloatingWindow', content: '\n**YOU:** /bullets\n\n---\n' });
+  assert.equal(h.node('loading-overlay').style.display, 'flex', 'non-delta prompt banner keeps spinner until streaming starts');
+
+  h.message({ action: 'appendToFloatingWindow', content: 'First streamed words', isDelta: true });
+  assert.equal(h.node('loading-overlay').style.display, 'none', 'first delta unlocks reading and scrolling immediately');
 });

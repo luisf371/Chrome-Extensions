@@ -195,7 +195,7 @@
     "description": "Timestamp prompt label"
   },
   "helpTimestampPrompt": {
-    "message": "这些说明仅在启用时间戳时附加到系统提示中。",
+    "message": "仅当启用时间戳且当前为 YouTube 页面时，才会将这些说明附加到系统提示中。",
     "description": "Timestamp prompt help"
   },
   "labelSubtitleType": {
@@ -235,7 +235,7 @@
     "description": "Max comments label"
   },
   "helpMaxComments": {
-    "message": "要包含的顶级帖子的最大数量（1-100）。",
+    "message": "要包含的顶级帖子的最大数量（1-500）。",
     "description": "Max comments help"
   },
   "labelReplyDepth": {
@@ -425,5 +425,77 @@
   "tooltipIsDefault": {
     "message": "默认命令：点击工具栏图标时运行。点击可取消。",
     "description": "Tooltip for the active default-command star button"
+  },
+  "setupCardTitle": {
+    "message": "连接 AI 提供商",
+    "description": "First-run setup card title"
+  },
+  "setupCardBodyKey": {
+    "message": "在设置中添加 API 密钥，即可开始总结网页、YouTube 视频和 Reddit 讨论串。",
+    "description": "First-run setup card missing key message"
+  },
+  "setupCardBodyEndpoint": {
+    "message": "总结前请先在设置中完成提供商端点配置。",
+    "description": "First-run setup card missing endpoint message"
+  },
+  "setupCardPrivacy": {
+    "message": "您的密钥仅保存在本地浏览器存储中，并只发送给您选择的提供商。",
+    "description": "First-run setup card privacy note"
+  },
+  "btnOpenSettings": {
+    "message": "打开设置",
+    "description": "Open extension settings button"
+  },
+  "cachedBannerLabel": {
+    "message": "已保存的摘要",
+    "description": "Label shown on cached summary banner"
+  },
+  "btnRefreshSummary": {
+    "message": "刷新",
+    "description": "Button to regenerate a cached summary"
+  },
+  "cardShortcut": {
+    "message": "键盘快捷键",
+    "description": "Keyboard shortcut card title"
+  },
+  "helpShortcut": {
+    "message": "无需点击工具栏图标即可触发总结。您可随时在 Chrome 扩展快捷键设置中修改。",
+    "description": "Keyboard shortcut help text"
+  },
+  "btnCustomizeShortcut": {
+    "message": "自定义快捷键",
+    "description": "Button to open Chrome shortcuts page"
+  },
+  "shortcutNotSet": {
+    "message": "未设置",
+    "description": "Shown when no keyboard shortcut is bound"
+  },
+  "cardHistory": {
+    "message": "摘要历史",
+    "description": "Summary history card title"
+  },
+  "labelSummaryHistory": {
+    "message": "在本地保存最近 25 条摘要",
+    "description": "Toggle label for saving local summary history"
+  },
+  "helpSummaryHistory": {
+    "message": "重新打开或刷新页面时直接显示本地保存的摘要，无需再次调用 API。",
+    "description": "Help text for summary history"
+  },
+  "btnClearHistory": {
+    "message": "清除历史",
+    "description": "Button to clear saved summary history"
+  },
+  "statusHistoryCleared": {
+    "message": "已清除摘要历史",
+    "description": "Toast shown after clearing summary history"
+  },
+  "labelCondenseTimestamps": {
+    "message": "合并时间戳（每 15 秒）",
+    "description": "Toggle label for 15-second YouTube timestamp grouping"
+  },
+  "helpCondenseTimestamps": {
+    "message": "每 15 秒放置一个时间戳，而不是每行字幕都放，以减少 Token 消耗和 API 费用。",
+    "description": "Help text for 15-second YouTube timestamp grouping"
   }
 }

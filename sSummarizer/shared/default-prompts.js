@@ -33,12 +33,10 @@ Output hygiene:
 
 // Appended to the system prompt only when "Include Timestamps" is enabled (YouTube).
 const DEFAULT_TIMESTAMP_PROMPT = `Timestamps:
-If and ONLY if timestamps are provided;
-- Include timestamp that correlate with the summarized bullet.
--  Place timestamp at the end of the pertaining bullet only if timestamps were included.
-- Use timestamps in the follow format: hh:mm:ss (e.g., '00:45', '03:12') and do not guess, or fabricate timestamps.
-  - Example: '#Updated release timing for PC and Mobile (3:45):'
-- Omit the 'HH:' portion for content under 1 hour.`;
+If and ONLY if timestamps are provided in the transcript:
+- Copy the exact matching timestamp verbatim at the end of each pertaining bullet (keep [MM:SS] or [HH:MM:SS] exactly as written in the transcript; never drop seconds or reformat).
+- Use one timestamp per bullet (the main moment where the point is discussed) and never guess or fabricate timestamps.
+  - Example: '- Updated release timing for PC and Mobile [03:45]'`;
 
 // Starter slash commands seeded on a fresh install. Fully editable / deletable by the
 // user afterwards. Exactly one carries `isDefault: true` — that is the command applied

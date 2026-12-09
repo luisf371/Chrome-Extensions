@@ -8,6 +8,7 @@
  */
 // Preserve pending operations when this script is injected again in the same tab.
 var contentExtractionRequests = contentExtractionRequests || new Map();
+var TIMESTAMP_GROUP_INTERVAL_SECONDS = 15;
 
 function startContentExtraction(operationId) {
     const existing = operationId && contentExtractionRequests.get(operationId);
@@ -36,6 +37,10 @@ async function extractYouTubeCaptions(operationId) {
     const request = startContentExtraction(operationId);
 
     try {
+        if (request.signal.aborted) {
+            return await fallbackToTitleDescription();
+        }
+
         // Method 1: Use YouTube Internal API
         const videoId = extractVideoIdFromUrl(window.location.href);
         if (videoId) {
@@ -47,8 +52,12 @@ async function extractYouTubeCaptions(operationId) {
             console.log('[YT Extractor] Could not extract video ID from URL.');
         }
 
+        if (request.signal.aborted) {
+            return await fallbackToTitleDescription();
+        }
+
         // Method 2: Try to access transcript panel
-        const transcriptPanelData = await extractFromTranscriptPanel();
+        const transcriptPanelData = await extractFromTranscriptPanel(request.signal);
         if (transcriptPanelData && transcriptPanelData.trim()) {
             return transcriptPanelData;
         }
@@ -201,20 +210,22 @@ async function getTranscriptViaInternalAPI(videoId, signal) {
   }
 }
 /**
- * Formats seconds into [HH:MM:SS] format.
+ * Formats seconds into [MM:SS] under 1 hour, or [HH:MM:SS] at 1 hour or longer.
  * @param {number} totalSeconds - The total seconds to format.
  * @returns {string} The formatted timestamp string.
  */
 function formatTimestamp(totalSeconds) {
-    const floorSeconds = Math.floor(totalSeconds);
+    const floorSeconds = Math.max(0, Math.floor(totalSeconds));
     const hours = Math.floor(floorSeconds / 3600);
     const minutes = Math.floor((floorSeconds % 3600) / 60);
     const seconds = floorSeconds % 60;
 
     // Pad with leading zeros if necessary
     const pad = (num) => String(num).padStart(2, '0');
-
-    return `[${pad(hours)}:${pad(minutes)}:${pad(seconds)}]`;
+    if (hours > 0) {
+        return `[${pad(hours)}:${pad(minutes)}:${pad(seconds)}]`;
+    }
+    return `[${pad(minutes)}:${pad(seconds)}]`;
 }
 
 /**
@@ -277,17 +288,30 @@ async function parseYouTubeCaptionXML(xmlText) {
       return null;
     }
     
-    // Get timestamp setting
-    const { includeTimestamps } = await new Promise(resolve => 
-        chrome.storage.local.get({ includeTimestamps: false }, resolve)
+    // Get timestamp settings
+    const { includeTimestamps, condenseTimestamps } = await new Promise(resolve =>
+        chrome.storage.local.get({ includeTimestamps: false, condenseTimestamps: true }, resolve)
     );
 
     // Sort by start time and join text
     snippets.sort((a, b) => a.start - b.start);
 
-            let fullTranscript;
+    let fullTranscript;
     if (includeTimestamps) {
-        fullTranscript = snippets.map(s => `${formatTimestamp(s.start)} ${s.text}`).join(' ');
+        if (condenseTimestamps !== false) {
+            const blocks = [];
+            for (const s of snippets) {
+                const currentBlock = blocks[blocks.length - 1];
+                if (!currentBlock || (s.start - currentBlock.start) >= TIMESTAMP_GROUP_INTERVAL_SECONDS) {
+                    blocks.push({ start: s.start, texts: [s.text] });
+                } else {
+                    currentBlock.texts.push(s.text);
+                }
+            }
+            fullTranscript = blocks.map(b => `${formatTimestamp(b.start)} ${b.texts.join(' ')}`).join('\n');
+        } else {
+            fullTranscript = snippets.map(s => `${formatTimestamp(s.start)} ${s.text}`).join(' ');
+        }
     } else {
         fullTranscript = snippets.map(s => s.text).join(' ');
     }
@@ -303,13 +327,33 @@ async function parseYouTubeCaptionXML(xmlText) {
 /**
  * Extract from transcript panel (if available)
  */
-async function extractFromTranscriptPanel() {
+async function extractFromTranscriptPanel(signal) {
   try {
+    if (signal?.aborted) {
+      return null;
+    }
     // Try to find and click transcript button
     const transcriptButton = document.querySelector('button[aria-label*="transcript" i], button[aria-label*="Show transcript" i]');
     if (transcriptButton && transcriptButton.getAttribute('aria-pressed') !== 'true') {
       transcriptButton.click();
-      await new Promise(resolve => setTimeout(resolve, 2000));
+      await new Promise(resolve => {
+        if (signal?.aborted) {
+          resolve();
+          return;
+        }
+        const onAbort = () => {
+          clearTimeout(waitId);
+          resolve();
+        };
+        const waitId = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, 2000);
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    if (signal?.aborted) {
+      return null;
     }
     
     const transcriptSelectors = [
@@ -439,7 +483,7 @@ async function extractRedditThread(operationId) {
   
   const parsedMaxComments = Number.parseInt(redditMaxComments, 10);
   const parsedDepth = Number.parseInt(redditDepth, 10);
-  const maxComments = Number.isFinite(parsedMaxComments) ? parsedMaxComments : 100;
+  const maxComments = Math.min(500, Math.max(1, Number.isFinite(parsedMaxComments) ? parsedMaxComments : 100));
   const depthLimit = Number.isFinite(parsedDepth) ? parsedDepth : 3;
   const sortType = redditSort || 'current';
 

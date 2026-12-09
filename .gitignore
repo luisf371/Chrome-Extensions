@@ -79,3 +79,5 @@ error_msg's.md
 *.tmp
 internalDocs/
 sExport/.serena/project.yml
+.impeccable/
+.playwright-mcp/

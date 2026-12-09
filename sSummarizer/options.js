@@ -103,6 +103,8 @@ document.addEventListener('DOMContentLoaded', function () {
   const modelInput = document.getElementById('model');
   const systemPromptInput = document.getElementById('system-prompt');
   const includeTimestampsInput = document.getElementById('include-timestamps');
+  const condenseTimestampsInput = document.getElementById('condense-timestamps');
+  const condenseTimestampsContainer = document.getElementById('condense-timestamps-container');
   const defaultFontSizeInput = document.getElementById('default-font-size');
   const subtitlePriorityInput = document.getElementById('subtitle-priority');
   const preferredLanguageInput = document.getElementById('preferred-language');
@@ -111,6 +113,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const redditSortInput = document.getElementById('reddit-sort');
   const enableContextMenuInput = document.getElementById('enable-context-menu');
   const enableDebugModeInput = document.getElementById('enable-debug-mode');
+  const enableSummaryHistoryInput = document.getElementById('enable-summary-history');
   const saveButton = document.querySelector('button[type="submit"]');
   const defaultPromptBtn = document.getElementById('default-prompt-btn');
 
@@ -118,58 +121,11 @@ document.addEventListener('DOMContentLoaded', function () {
   const defaultTimestampPromptBtn = document.getElementById('default-timestamp-prompt-btn');
   const timestampPromptContainer = document.getElementById('timestamp-prompt-container');
 
-  const PROVIDER_PRESETS = {
-    openai: {
-      url: 'https://api.openai.com/v1/chat/completions',
-      placeholder: 'https://api.openai.com/v1/chat',
-      enforceSuffix: '/completions',
-      modelHint: 'gpt-5.2'
-    },
-    azure: {
-      url: 'https://{resource}.openai.azure.com/openai/deployments/{deployment}/chat/completions?api-version=2025-04-01-preview',
-      placeholder: 'https://your-resource.openai.azure.com/...',
-      enforceSuffix: '',
-      modelHint: '{deployment-name}'
-    },
-    groq: {
-      url: 'https://api.groq.com/openai/v1/chat/completions',
-      placeholder: 'https://api.groq.com/openai/v1/chat',
-      enforceSuffix: '/completions',
-      modelHint: 'openai/gpt-oss-120b'
-    },
-    perplexity: {
-      url: 'https://api.perplexity.ai/chat/completions',
-      placeholder: 'https://api.perplexity.ai/chat',
-      enforceSuffix: '/completions',
-      modelHint: 'sonar'
-    },
-    glm: {
-      url: 'https://api.z.ai/api/coding/paas/v4/chat/completions',
-      placeholder: 'https://api.z.ai/api/coding/paas/v4/chat',
-      enforceSuffix: '/completions',
-      modelHint: 'glm-5'
-    },
-    anthropic: {
-      url: 'https://api.anthropic.com/v1/messages',
-      placeholder: 'https://api.anthropic.com/v1/messages',
-      enforceSuffix: '',
-      modelHint: 'claude-sonnet-4-6'
-    },
-    gemini: {
-      url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',
-      placeholder: 'https://generativelanguage.googleapis.com/...',
-      enforceSuffix: '',
-      modelHint: 'gemini-flash-latest'
-    },
-    openrouter: {
-      url: 'https://openrouter.ai/api/v1/chat/completions',
-      placeholder: 'https://openrouter.ai/api/v1/chat',
-      enforceSuffix: '/completions',
-      modelHint: 'openrouter/auto'
-    }
-  };
-  // DEFAULT_AZURE_API_VERSION, normalizeAzureResourceName, buildAzureApiUrl
-  // are provided by shared/azure-utils.js loaded before this script in options.html.
+  // PROVIDER_PRESETS, normalizeProviderKey, resolveProviderConfig are provided by
+  // shared/provider-utils.js; DEFAULT_AZURE_API_VERSION, normalizeAzureResourceName,
+  // buildAzureApiUrl are provided by shared/azure-utils.js.
+  let providerConfigs = {};
+  let currentProvider = 'openai';
 
   function parseAzureApiUrl(apiUrl) {
     try {
@@ -324,57 +280,174 @@ document.addEventListener('DOMContentLoaded', function () {
       systemPrompt: systemPromptInput.value.trim(),
       timestampPrompt: timestampPromptInput.value.trim(),
       includeTimestamps: includeTimestampsInput.checked,
+      condenseTimestamps: condenseTimestampsInput?.checked ?? true,
       defaultFontSize: parseInt(defaultFontSizeInput.value, 10) || 14,
       subtitlePriority: (subtitlePriorityInput?.value || 'auto'),
       preferredLanguage: (preferredLanguageInput?.value || 'en').trim().toLowerCase(),
-      redditMaxComments: parseInt(redditMaxCommentsInput?.value || 100, 10),
+      redditMaxComments: clampRedditMaxComments(redditMaxCommentsInput?.value),
       redditDepth: parseInt(redditDepthInput?.value || 3, 10),
       redditSort: redditSortInput?.value || 'current',
       enableContextMenu: enableContextMenuInput?.checked || false,
-      enableDebugMode: enableDebugModeInput?.checked || false
+      enableDebugMode: enableDebugModeInput?.checked || false,
+      enableSummaryHistory: enableSummaryHistoryInput?.checked ?? true
     };
+  }
+
+  function clampRedditMaxComments(value) {
+    const parsed = Number.parseInt(value, 10);
+    return Math.min(500, Math.max(1, Number.isFinite(parsed) ? parsed : 100));
+  }
+
+  function updateHistoryCountDisplay(count) {
+    const countEl = document.getElementById('history-count');
+    const clearBtn = document.getElementById('clear-history-btn');
+    const safeCount = Math.max(0, Number(count) || 0);
+    if (countEl) countEl.textContent = `${safeCount} / 25`;
+    if (clearBtn) clearBtn.disabled = safeCount === 0;
+  }
+
+  function captureProviderFields(provider) {
+    const key = normalizeProviderKey(provider);
+    const entry = {
+      apiKey: (apiKeyInput?.value || '').trim(),
+      model: (modelInput?.value || '').trim(),
+      apiUrl: (apiUrlInput?.value || '').trim()
+    };
+    if (key === 'azure') {
+      entry.azureResource = normalizeAzureResourceName(azureResourceInput?.value || '');
+      entry.azureDeployment = (azureDeploymentInput?.value || '').trim();
+      entry.azureApiVersion = (azureApiVersionInput?.value || '').trim() || DEFAULT_AZURE_API_VERSION;
+      entry.apiUrl = buildAzureApiUrl(entry);
+    }
+    if (key === 'openrouter') {
+      entry.openrouterDisableReasoning = Boolean(openrouterDisableReasoningInput?.checked);
+    }
+    return entry;
+  }
+
+  function hasConfiguredProfile(provider, profile) {
+    if (!profile || typeof profile !== 'object') return false;
+    const key = normalizeProviderKey(provider);
+    const preset = PROVIDER_PRESETS[key];
+    if ((profile.apiKey || '').trim()) return true;
+    if (key === 'azure' && ((profile.azureResource || '').trim() || (profile.azureDeployment || '').trim())) return true;
+    if (key === 'openrouter' && profile.openrouterDisableReasoning) return true;
+    const model = (profile.model || '').trim();
+    return Boolean(model && model !== (preset?.defaultModel || ''));
+  }
+
+  function applyProviderProfile(provider, profile) {
+    const key = normalizeProviderKey(provider);
+    const preset = PROVIDER_PRESETS[key];
+    if (apiKeyInput) {
+      apiKeyInput.value = profile?.apiKey || '';
+      apiKeyInput.type = 'password';
+    }
+    const toggleBtn = document.getElementById('toggle-password');
+    if (toggleBtn) {
+      toggleBtn.textContent = chrome.i18n.getMessage('btnShow') || 'Show';
+      toggleBtn.title = 'Show API Key';
+    }
+    if (modelInput) {
+      modelInput.value = profile ? (profile.model ?? '') : (preset.defaultModel || '');
+      modelInput.placeholder = preset.modelHint || '';
+    }
+    if (azureResourceInput) azureResourceInput.value = profile?.azureResource || '';
+    if (azureDeploymentInput) azureDeploymentInput.value = profile?.azureDeployment || '';
+    if (azureApiVersionInput) azureApiVersionInput.value = profile?.azureApiVersion || DEFAULT_AZURE_API_VERSION;
+    if (openrouterDisableReasoningInput) openrouterDisableReasoningInput.checked = Boolean(profile?.openrouterDisableReasoning);
+    if (apiUrlInput) {
+      apiUrlInput.value = profile?.apiUrl || preset.url || '';
+    }
+    [apiKeyInput, apiUrlInput, modelInput, azureResourceInput, azureDeploymentInput, azureApiVersionInput]
+      .filter(Boolean)
+      .forEach(resetFieldState);
+  }
+
+  function switchProvider(nextProvider) {
+    const prevKey = normalizeProviderKey(currentProvider);
+    const nextKey = normalizeProviderKey(nextProvider);
+    if (prevKey !== nextKey) {
+      const captured = captureProviderFields(prevKey);
+      if (Object.hasOwn(providerConfigs, prevKey) || hasConfiguredProfile(prevKey, captured)) {
+        providerConfigs[prevKey] = captured;
+      }
+      currentProvider = nextKey;
+      const saved = Object.hasOwn(providerConfigs, nextKey) ? providerConfigs[nextKey] : null;
+      applyProviderProfile(nextKey, saved);
+    }
+    applyProviderPreset({ shouldResetUrl: !apiUrlInput?.value?.trim() });
   }
 
   function loadSavedOptions() {
     try {
-      chrome.storage.local.get(['apiKey', 'apiUrl', 'apiProvider', 'azureResource', 'azureDeployment', 'azureApiVersion', 'openrouterDisableReasoning', 'model', 'systemPrompt', 'timestampPrompt', 'includeTimestamps', 'defaultFontSize', 'subtitlePriority', 'preferredLanguage', 'redditMaxComments', 'redditDepth', 'redditSort', 'enableContextMenu', 'enableDebugMode'], function (result) {
+      chrome.storage.local.get([
+        'apiKey', 'apiUrl', 'apiProvider', 'providerConfigs',
+        'azureResource', 'azureDeployment', 'azureApiVersion', 'openrouterDisableReasoning',
+        'model', 'systemPrompt', 'timestampPrompt', 'includeTimestamps', 'condenseTimestamps', 'defaultFontSize',
+        'subtitlePriority', 'preferredLanguage', 'redditMaxComments', 'redditDepth', 'redditSort',
+        'enableContextMenu', 'enableDebugMode', 'enableSummaryHistory', 'summaryHistory'
+      ], function (result) {
         if (chrome.runtime.lastError) {
           showStatus('Error loading saved settings: ' + chrome.runtime.lastError.message, 'error');
           return;
         }
 
-        apiKeyInput.value = result.apiKey || '';
-        if (apiProviderSelect) {
-          const savedProvider = (result.apiProvider || 'openai').toLowerCase();
-          apiProviderSelect.value = PROVIDER_PRESETS[savedProvider] ? savedProvider : 'openai';
+        const savedProvider = normalizeProviderKey(result.apiProvider);
+        providerConfigs = {};
+        if (result.providerConfigs && typeof result.providerConfigs === 'object') {
+          for (const [k, v] of Object.entries(result.providerConfigs)) {
+            if (PROVIDER_PRESETS[k] && v && typeof v === 'object') {
+              providerConfigs[k] = { ...v };
+            }
+          }
         }
-        modelInput.value = result.model || '';
+        const resolved = resolveProviderConfig(result);
+        if (!providerConfigs[savedProvider] && hasConfiguredProfile(savedProvider, resolved)) {
+          providerConfigs[savedProvider] = {
+            apiKey: resolved.apiKey,
+            model: resolved.model,
+            apiUrl: resolved.apiUrl,
+            ...(savedProvider === 'azure' ? {
+              azureResource: resolved.azureResource,
+              azureDeployment: resolved.azureDeployment,
+              azureApiVersion: resolved.azureApiVersion
+            } : {}),
+            ...(savedProvider === 'openrouter' ? {
+              openrouterDisableReasoning: resolved.openrouterDisableReasoning
+            } : {})
+          };
+        }
+        currentProvider = savedProvider;
+        if (apiProviderSelect) {
+          apiProviderSelect.value = savedProvider;
+        }
+        applyProviderProfile(savedProvider, resolved);
+
         systemPromptInput.value = result.systemPrompt || '';
         timestampPromptInput.value = result.timestampPrompt ?? DEFAULT_TIMESTAMP_PROMPT;
         includeTimestampsInput.checked = result.includeTimestamps ?? false;
+        if (condenseTimestampsInput) condenseTimestampsInput.checked = result.condenseTimestamps ?? true;
         defaultFontSizeInput.value = result.defaultFontSize || 14;
         subtitlePriorityInput.value = result.subtitlePriority || 'auto';
         preferredLanguageInput.value = result.preferredLanguage || 'en';
-        if (redditMaxCommentsInput) redditMaxCommentsInput.value = result.redditMaxComments || 100;
+        if (redditMaxCommentsInput) redditMaxCommentsInput.value = clampRedditMaxComments(result.redditMaxComments);
         if (redditDepthInput) redditDepthInput.value = result.redditDepth !== undefined ? result.redditDepth : 3;
         if (redditSortInput) redditSortInput.value = result.redditSort || 'current';
         if (enableContextMenuInput) enableContextMenuInput.checked = result.enableContextMenu ?? true;
         if (enableDebugModeInput) enableDebugModeInput.checked = result.enableDebugMode || false;
-        if (openrouterDisableReasoningInput) openrouterDisableReasoningInput.checked = result.openrouterDisableReasoning || false;
-        if (azureResourceInput) azureResourceInput.value = result.azureResource || '';
-        if (azureDeploymentInput) azureDeploymentInput.value = result.azureDeployment || '';
-        if (azureApiVersionInput) azureApiVersionInput.value = result.azureApiVersion || DEFAULT_AZURE_API_VERSION;
+        if (enableSummaryHistoryInput) enableSummaryHistoryInput.checked = result.enableSummaryHistory ?? true;
+        updateHistoryCountDisplay(Array.isArray(result.summaryHistory) ? result.summaryHistory.length : 0);
 
-        apiUrlInput.value = (result.apiUrl || '').trim();
-        if (isAzureProviderSelected(apiProviderSelect?.value) && (!result.azureResource || !result.azureDeployment)) {
+        if (isAzureProviderSelected(savedProvider) && (!resolved.azureResource || !resolved.azureDeployment)) {
           const parsedAzureUrl = parseAzureApiUrl(result.apiUrl || '');
           if (parsedAzureUrl) {
-            if (azureResourceInput && !result.azureResource) azureResourceInput.value = parsedAzureUrl.azureResource;
-            if (azureDeploymentInput && !result.azureDeployment) azureDeploymentInput.value = parsedAzureUrl.azureDeployment;
+            if (azureResourceInput && !resolved.azureResource) azureResourceInput.value = parsedAzureUrl.azureResource;
+            if (azureDeploymentInput && !resolved.azureDeployment) azureDeploymentInput.value = parsedAzureUrl.azureDeployment;
             if (azureApiVersionInput && !result.azureApiVersion) azureApiVersionInput.value = parsedAzureUrl.azureApiVersion;
           }
         }
-        applyProviderPreset({ shouldResetUrl: !result.apiUrl });
+        applyProviderPreset({ shouldResetUrl: !apiUrlInput.value.trim() });
         systemPromptInput.dispatchEvent(new Event('input', { bubbles: true }));
         toggleTimestampPromptVisibility();
       });
@@ -400,6 +473,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
     setupImmediateValidationReset();
 
+    setupShortcutCard();
+
+    setupSummaryHistoryControls();
+
     if (includeTimestampsInput) {
 
       includeTimestampsInput.addEventListener('change', toggleTimestampPromptVisibility);
@@ -408,11 +485,51 @@ document.addEventListener('DOMContentLoaded', function () {
 
   }
 
+  function setupShortcutCard() {
+    const display = document.getElementById('shortcut-display');
+    const openBtn = document.getElementById('open-shortcuts-btn');
+    if (display && chrome.commands?.getAll) {
+      chrome.commands.getAll((commands) => {
+        if (chrome.runtime.lastError || !Array.isArray(commands)) return;
+        const actionCmd = commands.find(cmd => cmd?.name === '_execute_action');
+        if (actionCmd) {
+          display.textContent = actionCmd.shortcut || (chrome.i18n.getMessage('shortcutNotSet') || 'Not set');
+        }
+      });
+    }
+    if (openBtn) {
+      openBtn.addEventListener('click', () => {
+        if (chrome.tabs?.create) {
+          chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+        }
+      });
+    }
+  }
+
+  function setupSummaryHistoryControls() {
+    const clearBtn = document.getElementById('clear-history-btn');
+    if (!clearBtn) return;
+    clearBtn.addEventListener('click', () => {
+      chrome.storage.local.set({ summaryHistory: [] }, () => {
+        if (chrome.runtime.lastError) {
+          showStatus('Error clearing history: ' + chrome.runtime.lastError.message, 'error');
+          return;
+        }
+        updateHistoryCountDisplay(0);
+        showToast(chrome.i18n.getMessage('statusHistoryCleared') || 'Summary history cleared', 'success');
+      });
+    });
+  }
+
   function toggleTimestampPromptVisibility() {
     if (!timestampPromptContainer || !includeTimestampsInput || !timestampPromptInput) return;
     const isEnabled = includeTimestampsInput.checked;
     timestampPromptContainer.classList.toggle('is-disabled', !isEnabled);
     timestampPromptInput.disabled = !isEnabled;
+    if (condenseTimestampsContainer && condenseTimestampsInput) {
+      condenseTimestampsContainer.classList.toggle('is-disabled', !isEnabled);
+      condenseTimestampsInput.disabled = !isEnabled;
+    }
   }
 
   function setupProviderSelector() {
@@ -420,7 +537,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     applyProviderPreset({ shouldResetUrl: !apiUrlInput.value });
 
-    apiProviderSelect.addEventListener('change', () => applyProviderPreset({ shouldResetUrl: true }));
+    apiProviderSelect.addEventListener('change', () => switchProvider(apiProviderSelect.value));
     apiUrlInput.addEventListener('blur', enforceProviderSuffix);
     [azureResourceInput, azureDeploymentInput, azureApiVersionInput].forEach((field) => {
       if (!field) return;
@@ -673,7 +790,17 @@ document.addEventListener('DOMContentLoaded', function () {
 
     showStatus('Saving settings...', 'info');
 
-    chrome.storage.local.set(currentValues, function () {
+    const activeKey = normalizeProviderKey(currentValues.apiProvider);
+    providerConfigs[activeKey] = captureProviderFields(activeKey);
+    const configsToSave = {};
+    for (const [k, v] of Object.entries(providerConfigs)) {
+      if (k === activeKey || hasConfiguredProfile(k, v)) {
+        configsToSave[k] = { ...v };
+      }
+    }
+    const payload = { ...currentValues, providerConfigs: configsToSave };
+
+    chrome.storage.local.set(payload, function () {
 
       saveButton.disabled = false;
 

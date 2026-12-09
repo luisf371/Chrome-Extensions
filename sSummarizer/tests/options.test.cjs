@@ -164,3 +164,80 @@ test('probe requests match real requests for Anthropic, Gemini and GLM', () => {
   assert.equal(glm.max_tokens, 20);
   assert.equal(Object.hasOwn(JSON.parse(build({ apiProvider: 'groq', apiUrl: 'https://x', apiKey: 'k', model: 'm' }).fetchOptions.body), 'thinking'), false);
 });
+
+test('provider-utils resolves per-provider profiles, legacy fallback, and debug setup bypass', () => {
+  const ctx = vm.createContext({ URL });
+  vm.runInContext(fs.readFileSync(path.join(root, 'shared/azure-utils.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(root, 'shared/provider-utils.js'), 'utf8'), ctx);
+
+  // Legacy flat keys fall back only for the active provider.
+  const legacyOpenai = ctx.resolveProviderConfig({ apiProvider: 'openai', apiKey: 'sk-old', model: 'gpt-5.2' });
+  assert.equal(legacyOpenai.apiKey, 'sk-old');
+  assert.equal(legacyOpenai.model, 'gpt-5.2');
+  const switchedToClaude = ctx.resolveProviderConfig({ apiProvider: 'openai', apiKey: 'sk-old', model: 'gpt-5.2' }, 'anthropic');
+  assert.equal(switchedToClaude.apiKey, '');
+  assert.equal(switchedToClaude.model, 'claude-sonnet-4-6');
+
+  // Saved providerConfigs isolate keys and models across providers.
+  const multi = {
+    apiProvider: 'anthropic',
+    apiKey: 'sk-old',
+    model: 'gpt-5.2',
+    providerConfigs: {
+      openai: { apiKey: 'sk-openai-1', model: 'gpt-5.2' },
+      anthropic: { apiKey: 'sk-ant-1', model: 'claude-sonnet-4-6' }
+    }
+  };
+  assert.equal(ctx.resolveProviderConfig(multi).apiKey, 'sk-ant-1');
+  assert.equal(ctx.resolveProviderConfig(multi).model, 'claude-sonnet-4-6');
+  assert.equal(ctx.resolveProviderConfig(multi, 'openai').apiKey, 'sk-openai-1');
+
+  assert.deepEqual({ ...ctx.getSetupRequirement({ apiProvider: 'openai', apiKey: '' }) }, { reason: 'missing_key', provider: 'openai' });
+  assert.equal(ctx.getSetupRequirement({ apiProvider: 'openai', apiKey: '', enableDebugMode: true }), null);
+  assert.deepEqual({ ...ctx.getSetupRequirement({ apiProvider: 'azure', apiKey: 'azure-key-1234', azureResource: '' }) }, { reason: 'missing_endpoint', provider: 'azure' });
+});
+
+test('switching providers in options preserves each provider key and model separately', () => {
+  const input = (value = '') => ({ value, type: 'text', placeholder: '', style: {}, title: '' });
+  const apiKeyInput = input('sk-openai-123456');
+  const modelInput = input('gpt-5.2');
+  const apiUrlInput = input('https://api.openai.com/v1/chat/completions');
+  const toggleBtn = { textContent: '', title: '' };
+  const context = vm.createContext({
+    URL,
+    apiKeyInput,
+    modelInput,
+    apiUrlInput,
+    azureResourceInput: input(''),
+    azureDeploymentInput: input(''),
+    azureApiVersionInput: input(''),
+    openrouterDisableReasoningInput: { checked: false },
+    apiProviderSelect: { value: 'openai' },
+    providerConfigs: {},
+    currentProvider: 'openai',
+    chrome: { i18n: { getMessage: () => '' } },
+    document: { getElementById: id => (id === 'toggle-password' ? toggleBtn : null) },
+    resetFieldState() {},
+    applyProviderPreset() {}
+  });
+  vm.runInContext(fs.readFileSync(path.join(root, 'shared/azure-utils.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'shared/provider-utils.js'), 'utf8'), context);
+  for (const name of ['captureProviderFields', 'hasConfiguredProfile', 'applyProviderProfile', 'switchProvider']) {
+    vm.runInContext(actualFunction(name), context);
+  }
+
+  context.switchProvider('anthropic');
+  assert.equal(apiKeyInput.value, '');
+  assert.equal(modelInput.value, 'claude-sonnet-4-6');
+  assert.equal(apiUrlInput.value, 'https://api.anthropic.com/v1/messages');
+
+  apiKeyInput.value = 'sk-ant-999999';
+  context.switchProvider('openai');
+  assert.equal(apiKeyInput.value, 'sk-openai-123456');
+  assert.equal(modelInput.value, 'gpt-5.2');
+  assert.equal(apiUrlInput.value, 'https://api.openai.com/v1/chat/completions');
+
+  context.switchProvider('anthropic');
+  assert.equal(apiKeyInput.value, 'sk-ant-999999');
+  assert.equal(modelInput.value, 'claude-sonnet-4-6');
+});

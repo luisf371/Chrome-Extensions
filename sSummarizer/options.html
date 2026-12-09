@@ -182,6 +182,31 @@
               <small class="help-text" data-i18n="helpContextMenu">Show "Summarize selection" in browser context menu
                 when text is highlighted.</small>
             </article>
+
+            <article class="settings-card">
+              <h3 data-i18n="cardShortcut">Keyboard Shortcut</h3>
+              <div class="shortcut-row">
+                <kbd id="shortcut-display" class="shortcut-badge">Alt+Shift+S</kbd>
+                <button type="button" id="open-shortcuts-btn" class="secondary-button" data-i18n="btnCustomizeShortcut">Customize Shortcut</button>
+              </div>
+              <small class="help-text" data-i18n="helpShortcut">Trigger a summary without clicking the toolbar icon. You can remap this anytime in Chrome extension shortcuts.</small>
+            </article>
+
+            <article class="settings-card">
+              <h3 data-i18n="cardHistory">Summary History</h3>
+              <div class="form-group form-group-toggle">
+                <label for="enable-summary-history" data-i18n="labelSummaryHistory">Save Last 25 Summaries Locally</label>
+                <div class="toggle-switch">
+                  <input type="checkbox" id="enable-summary-history" name="enable-summary-history" checked>
+                  <label class="slider" for="enable-summary-history"></label>
+                </div>
+              </div>
+              <div class="history-actions">
+                <span id="history-count" class="history-count">0 / 25</span>
+                <button type="button" id="clear-history-btn" class="secondary-button" data-i18n="btnClearHistory">Clear History</button>
+              </div>
+              <small class="help-text" data-i18n="helpSummaryHistory">Reopening or refreshing a page shows its saved summary locally without calling the API again.</small>
+            </article>
           </div>
         </section>
 
@@ -240,6 +265,17 @@
                 </div>
               </div>
 
+              <div class="form-group form-group-toggle is-disabled" id="condense-timestamps-container">
+                <div class="toggle-header">
+                  <label for="condense-timestamps" data-i18n="labelCondenseTimestamps">Group Timestamps (Every 15s)</label>
+                  <small class="help-text inline-help" data-i18n="helpCondenseTimestamps">Places one timestamp every 15 seconds instead of every caption line to reduce token usage and API cost.</small>
+                </div>
+                <div class="toggle-switch">
+                  <input type="checkbox" id="condense-timestamps" name="condense-timestamps" checked disabled>
+                  <label class="slider" for="condense-timestamps"></label>
+                </div>
+              </div>
+
               <div class="form-group is-disabled" id="timestamp-prompt-container">
                 <div class="label-group">
                   <label for="timestamp-prompt" data-i18n="labelTimestampPrompt">Timestamp Instructions</label>
@@ -249,7 +285,7 @@
                 <textarea id="timestamp-prompt" name="timestamp-prompt" rows="5"
                   placeholder="Instructions for handling timestamps..." disabled></textarea>
                 <small class="help-text" data-i18n="helpTimestampPrompt">
-                  These instructions are appended to the system prompt only when timestamps are enabled.
+                  These instructions are appended to the system prompt only on YouTube pages when timestamps are enabled.
                 </small>
               </div>
 
@@ -278,10 +314,10 @@
                 before summarizing.</p>
               <div class="form-group">
                 <label for="reddit-max-comments" data-i18n="labelMaxComments">Max Comments</label>
-                <input type="number" id="reddit-max-comments" name="reddit-max-comments" min="1" max="10000"
+                <input type="number" id="reddit-max-comments" name="reddit-max-comments" min="1" max="500"
                   placeholder="100">
                 <small class="help-text" data-i18n="helpMaxComments">Maximum number of top-level threads to include
-                  (1-10,000). Note: Reddit lazy-loads comments; expand threads manually before summarizing for large
+                  (1-500). Note: Reddit lazy-loads comments; expand threads manually before summarizing for large
                   values.</small>
               </div>
 
@@ -373,6 +409,7 @@
   </div>
 
   <script src="shared/azure-utils.js"></script>
+  <script src="shared/provider-utils.js"></script>
   <script src="shared/error-utils.js"></script>
   <script src="shared/default-prompts.js"></script>
   <script src="options.js"></script>

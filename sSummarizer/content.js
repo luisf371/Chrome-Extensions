@@ -61,7 +61,10 @@
         sendResponse({ success: true });
         break;
       case 'appendToFloatingWindow':
-        if (request.isDelta === true) updateAssistantHistory(request);
+        if (request.isDelta === true) {
+          updateAssistantHistory(request);
+          if (request.content) hideLoading(request.uniqueId);
+        }
         handleMessage(request.content, request.uniqueId);
         sendResponse({ success: true });
         break;
@@ -79,6 +82,14 @@
         hideLoading(request.uniqueId);
         flushContentRender(request.uniqueId);
         setChatEnabled(request.uniqueId, true);
+        sendResponse({ success: true });
+        break;
+      case 'showSetupCard':
+        renderSetupCard(request);
+        sendResponse({ success: true });
+        break;
+      case 'renderCachedSummary':
+        renderCachedSummary(request);
         sendResponse({ success: true });
         break;
     }
@@ -154,11 +165,14 @@
             <button id="close-btn-${uniqueId}" style="background: none; border: none; color: #f0f0f0; cursor: pointer; padding: 4px 8px; border-radius: 4px; transition: background-color 0.2s;" title="Close">×</button>
           </div>
         </div>
+        <div id="cached-banner-${uniqueId}" class="cached-banner" style="display: none;">
+          <span id="cached-banner-text-${uniqueId}" class="cached-banner-text"></span>
+          <button type="button" id="refresh-summary-btn-${uniqueId}" class="cached-refresh-btn">${escapeHtml(chrome.i18n.getMessage('btnRefreshSummary') || 'Refresh')}</button>
+        </div>
         <div id="content-wrapper-${uniqueId}" style="flex-grow: 1; position: relative; overflow: hidden;">
-          <div id="content-${uniqueId}" style="height: 100%; overflow-y: auto; padding: 16px; font-size: ${initialFontSize}px; background-color: #1e1e1e; color: #cfcfcf; line-height: 1.5; word-wrap: break-word;">
-            <div id="loading-overlay-${uniqueId}" style="display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.7); justify-content: center; align-items: center; border-radius: 0 0 8px 8px; z-index: 10;">
-              <div class="spinner" style="border: 3px solid rgba(255,255,255,0.1); border-left-color: #4a9eff; border-radius: 50%; width: 32px; height: 32px; animation: spin 1s linear infinite;"></div>
-            </div>
+          <div id="content-${uniqueId}" style="height: 100%; overflow-y: auto; padding: 16px; font-size: ${initialFontSize}px; background-color: #1e1e1e; color: #cfcfcf; line-height: 1.5; word-wrap: break-word;"></div>
+          <div id="loading-overlay-${uniqueId}" style="display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.7); justify-content: center; align-items: center; z-index: 10;">
+            <div class="spinner" style="border: 3px solid rgba(255,255,255,0.1); border-left-color: #4a9eff; border-radius: 50%; width: 32px; height: 32px; animation: spin 1s linear infinite;"></div>
           </div>
           <button id="scroll-to-bottom-${uniqueId}" title="Scroll to bottom">↓</button>
         </div>
@@ -365,6 +379,102 @@
           border-top: 1px solid #444;
           margin: 16px 0;
         }
+        #floating-window-${uniqueId} button.ts-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          padding: 1px 6px;
+          margin: 0 1px;
+          border: 1px solid rgba(74, 158, 255, 0.35);
+          border-radius: 4px;
+          background: rgba(74, 158, 255, 0.14);
+          color: #6ab4ff;
+          font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+          font-size: 0.86em;
+          font-weight: 600;
+          cursor: pointer;
+          vertical-align: baseline;
+          transition: background-color 0.15s, border-color 0.15s;
+        }
+        #floating-window-${uniqueId} button.ts-chip::before {
+          content: '▶';
+          font-size: 0.75em;
+          opacity: 0.85;
+        }
+        #floating-window-${uniqueId} button.ts-chip:hover {
+          background: rgba(74, 158, 255, 0.28);
+          border-color: rgba(74, 158, 255, 0.65);
+        }
+        #floating-window-${uniqueId} .cached-banner {
+          display: none;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 6px 14px;
+          background: #252932;
+          border-bottom: 1px solid #353b47;
+          font-size: 12px;
+          color: #aeb8c7;
+        }
+        #floating-window-${uniqueId} .cached-banner-text {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        #floating-window-${uniqueId} .cached-refresh-btn {
+          background: rgba(74, 158, 255, 0.16);
+          border: 1px solid rgba(74, 158, 255, 0.45);
+          color: #6ab4ff;
+          border-radius: 4px;
+          padding: 3px 9px;
+          font-size: 11px;
+          font-weight: 600;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+        #floating-window-${uniqueId} .cached-refresh-btn:hover {
+          background: rgba(74, 158, 255, 0.28);
+        }
+        #floating-window-${uniqueId} .setup-card {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          padding: 14px;
+          border: 1px solid #383c46;
+          border-radius: 8px;
+          background: #24262d;
+        }
+        #floating-window-${uniqueId} .setup-card-title {
+          font-size: 14px;
+          font-weight: 600;
+          color: #f0f0f0;
+        }
+        #floating-window-${uniqueId} .setup-card-body {
+          font-size: 13px;
+          line-height: 1.45;
+          color: #c8ccd4;
+          margin: 0;
+        }
+        #floating-window-${uniqueId} .setup-card-note {
+          font-size: 11px;
+          line-height: 1.4;
+          color: #8f96a3;
+          margin: 0;
+        }
+        #floating-window-${uniqueId} .setup-open-settings-btn {
+          align-self: flex-start;
+          background: #4a9eff;
+          border: none;
+          color: #fff;
+          border-radius: 5px;
+          padding: 7px 14px;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        #floating-window-${uniqueId} .setup-open-settings-btn:hover {
+          background: #3b8be8;
+        }
       </style>
     `;
 
@@ -402,6 +512,27 @@
 
           // Update scroll-to-bottom button visibility
           updateScrollButtonVisibility(uniqueId);
+        });
+      }
+
+      // Setup delegated timestamp jump clicks (survives 50 ms streaming innerHTML re-renders)
+      if (contentEl) {
+        contentEl.addEventListener('click', (e) => {
+          const chip = e?.target?.closest?.('button.ts-chip[data-ts]');
+          if (!chip || !e.isTrusted) return;
+          const seconds = Number(chip.dataset?.ts);
+          if (Number.isFinite(seconds) && seconds >= 0) {
+            seekYouTubeVideo(seconds);
+          }
+        });
+      }
+
+      // Setup cached-summary refresh button
+      const refreshBtn = win.querySelector(`#refresh-summary-btn-${uniqueId}`);
+      if (refreshBtn) {
+        refreshBtn.addEventListener('click', (e) => {
+          if (!e?.isTrusted) return;
+          regenerateFromWindow(uniqueId);
         });
       }
 
@@ -675,6 +806,9 @@
       }
       const win = wrapper.querySelector(`#floating-window-${uniqueId}`);
       const content = win.querySelector(`#content-${uniqueId}`);
+      const contentWrapper = win.querySelector(`#content-wrapper-${uniqueId}`);
+      const cachedBanner = win.querySelector(`#cached-banner-${uniqueId}`);
+      const chatArea = win.querySelector(`#chat-area-${uniqueId}`);
       const handle = win.querySelector(`#resize-handle-${uniqueId}`);
       const minimizeBtn = win.querySelector(`#minimize-btn-${uniqueId}`);
 
@@ -688,6 +822,13 @@
         // Restore window
         const lastSize = windowSizes.get(uniqueId);
         content.style.display = ''; // Restore to default display
+        if (contentWrapper) contentWrapper.style.display = '';
+        if (cachedBanner && cachedBanner.dataset.active === 'true') {
+          cachedBanner.style.display = 'flex';
+        }
+        if (chatArea && chatArea.dataset.hiddenBySetup !== 'true') {
+          chatArea.style.display = 'flex';
+        }
         handle.style.display = 'block';
         if (lastSize) {
           win.style.height = `${lastSize.height}px`;
@@ -699,6 +840,9 @@
         // Minimize window
         windowSizes.set(uniqueId, { width: win.offsetWidth, height: win.offsetHeight });
         content.style.display = 'none';
+        if (contentWrapper) contentWrapper.style.display = 'none';
+        if (cachedBanner) cachedBanner.style.display = 'none';
+        if (chatArea) chatArea.style.display = 'none';
         handle.style.display = 'none';
         win.style.height = 'auto'; // Let the title bar define the height
         if (minimizeBtn) minimizeBtn.textContent = '□';
@@ -739,24 +883,31 @@
   /**
    * Convert markdown to HTML and sanitize content
    */
-  function sanitizeContent(content) {
+  function sanitizeContent(content, options = {}) {
     if (typeof content !== 'string') {
       return String(content || '');
     }
 
     // Convert markdown to HTML
-    let html = convertMarkdownToHtml(content);
+    let html = convertMarkdownToHtml(content, { linkifyTimestamps: Boolean(options?.linkifyTimestamps) });
 
     // Allow basic formatting tags but escape potentially dangerous content
     const allowedTags = ['b', 'i', 'em', 'strong', 'br', 'p', 'div', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'code', 'pre', 'blockquote', 'hr'];
     const tagRegex = /<(\/?)(\w+)([^>]*)>/gi;
 
     return html.replace(tagRegex, (match, slash, tagName, attributes) => {
-      if (allowedTags.includes(tagName.toLowerCase())) {
+      const lower = tagName.toLowerCase();
+      if (lower === 'button') {
+        if (slash && !attributes) return '</button>';
+        const chipMatch = !slash && attributes.match(/^ type="button" class="ts-chip" data-ts="(\d{1,7})"$/);
+        if (chipMatch) return `<button type="button" class="ts-chip" data-ts="${Number(chipMatch[1])}">`;
+        return match.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+      if (allowedTags.includes(lower)) {
         // Drop every attribute except a plain integer start on <ol>, so a list split while streaming keeps its number.
-        const start = !slash && tagName.toLowerCase() === 'ol' && attributes.match(/^ start="(\d{1,9})"$/);
+        const start = !slash && lower === 'ol' && attributes.match(/^ start="(\d{1,9})"$/);
         if (start) return `<ol start="${Number(start[1])}">`;
-        return `<${slash}${tagName}>`;
+        return `<${slash}${lower}>`;
       }
       // Escape disallowed tags
       return match.replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -764,7 +915,49 @@
   }
 
 
-  function convertMarkdownToHtml(markdown) {
+  function convertMarkdownToHtml(markdown, { linkifyTimestamps = false } = {}) {
+    const parseTimestampSeconds = (raw) => {
+      const parts = String(raw || '').split(':').map(Number);
+      if (parts.some(n => !Number.isInteger(n) || n < 0)) return null;
+      let total = null;
+      if (parts.length === 2) {
+        const [mins, secs] = parts;
+        if (mins > 99 || secs >= 60) return null;
+        total = mins * 60 + secs;
+      } else if (parts.length === 3) {
+        const [hours, mins, secs] = parts;
+        if (hours > 99 || mins >= 60 || secs >= 60) return null;
+        total = hours * 3600 + mins * 60 + secs;
+      }
+      if (total === null || total > 9999999) return null;
+      return total;
+    };
+
+    const linkifyTimestampTokens = (text) => {
+      const bracketedRe = /([(\[])(\d{1,2}:[0-5]\d(?::[0-5]\d)?(?:\s*(?:[-–—]|,)\s*\d{1,2}:[0-5]\d(?::[0-5]\d)?)*)([)\]])/g;
+      const singleTokenRe = /(\d{1,2}:[0-5]\d(?::[0-5]\d)?)/g;
+      return text.replace(bracketedRe, (full, open, body, close) => {
+        if ((open === '[' && close !== ']') || (open === '(' && close !== ')')) {
+          return full;
+        }
+        const trimmedBody = body.trim();
+        const singleSeconds = /^\d{1,2}:[0-5]\d(?::[0-5]\d)?$/.test(trimmedBody)
+          ? parseTimestampSeconds(trimmedBody)
+          : null;
+        if (singleSeconds !== null) {
+          return `<button type="button" class="ts-chip" data-ts="${singleSeconds}">${trimmedBody}</button>`;
+        }
+        let replacedAny = false;
+        const replacedBody = body.replace(singleTokenRe, (ts) => {
+          const seconds = parseTimestampSeconds(ts);
+          if (seconds === null) return ts;
+          replacedAny = true;
+          return `<button type="button" class="ts-chip" data-ts="${seconds}">${ts}</button>`;
+        });
+        return replacedAny ? `${open}${replacedBody}${close}` : full;
+      });
+    };
+
     const processInline = (text) => {
       if (!text) return '';
       // HTML-escape raw text first so untrusted model output cannot inject
@@ -783,6 +976,9 @@
         codeSpans.push(`<code>${code}</code>`);
         return `\x00${codeSpans.length - 1}\x00`;
       });
+      if (linkifyTimestamps) {
+        escaped = linkifyTimestampTokens(escaped);
+      }
       escaped = escaped
         .replace(/\*\*\*(.*?)\*\*\*/g, '<strong><em>$1</em></strong>')
         .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
@@ -1533,19 +1729,21 @@
       renderCache.set(uniqueId, cache);
     }
 
+    const linkify = isYouTubeVideoPage();
+
     // Find how far we can advance the stable boundary
     const boundary = findStableBoundary(buffer, cache.stableOffset);
 
     // If stable region grew, convert only the new stable chunk
     if (boundary > cache.stableOffset) {
       const newStableChunk = buffer.substring(cache.stableOffset, boundary);
-      cache.stableHtml += sanitizeContent(newStableChunk);
+      cache.stableHtml += sanitizeContent(newStableChunk, { linkifyTimestamps: linkify });
       cache.stableOffset = boundary;
     }
 
     // Convert only the trailing unstable portion
     const tail = buffer.substring(cache.stableOffset);
-    const tailHtml = tail ? sanitizeContent(tail) : '';
+    const tailHtml = tail ? sanitizeContent(tail, { linkifyTimestamps: linkify }) : '';
 
     isContentUpdating.set(uniqueId, true);
     const savedScrollTop = contentElement.scrollTop;
@@ -1571,6 +1769,193 @@
     const targetSize = `${currentFontSize}px`;
     if (contentElement.style.fontSize !== targetSize) {
       contentElement.style.fontSize = targetSize;
+    }
+  }
+
+  function isYouTubeVideoPage() {
+    if (typeof window === 'undefined' || !window.location) return false;
+    const hostname = window.location.hostname || '';
+    const pathname = window.location.pathname || '';
+    if (!/^(?:www\.|m\.|music\.)?youtube\.com$/i.test(hostname)) return false;
+    return pathname === '/watch' || /^\/shorts\/[^/]+/.test(pathname);
+  }
+
+  function findActiveYouTubeVideo() {
+    if (typeof document?.querySelector !== 'function') return null;
+    const pathname = window?.location?.pathname || '';
+    if (pathname.startsWith('/shorts/')) {
+      const activeShort = document.querySelector('ytd-reel-video-renderer[is-active] video');
+      if (activeShort) return activeShort;
+    }
+    return document.querySelector('video.html5-main-video') || document.querySelector('video');
+  }
+
+  function seekYouTubeVideo(seconds) {
+    if (!isYouTubeVideoPage()) return;
+    const video = findActiveYouTubeVideo();
+    if (!video) return;
+    let targetTime = Math.max(0, Number(seconds) || 0);
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      targetTime = Math.min(targetTime, video.duration);
+    }
+    video.currentTime = targetTime;
+    if (video.paused && typeof video.play === 'function') {
+      Promise.resolve(video.play()).catch(() => {});
+    }
+  }
+
+  function formatProviderLabel(provider) {
+    const map = {
+      openai: 'OpenAI',
+      azure: 'Azure OpenAI',
+      groq: 'Groq',
+      perplexity: 'Perplexity',
+      anthropic: 'Anthropic Claude',
+      gemini: 'Google Gemini',
+      openrouter: 'OpenRouter',
+      glm: 'GLM'
+    };
+    return map[(provider || '').toLowerCase()] || 'AI provider';
+  }
+
+  function formatRelativeAge(savedAt) {
+    const diffMs = Math.max(0, Date.now() - (Number(savedAt) || Date.now()));
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return 'Just now';
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    return `${days}d ago`;
+  }
+
+  function renderSetupCard(request) {
+    const { uniqueId, provider, reason } = request;
+    stopStreamSession(uniqueId);
+    hideLoading(uniqueId);
+    const win = floatingWindows.get(uniqueId);
+    if (!win) return;
+
+    const cachedBanner = win.querySelector(`#cached-banner-${uniqueId}`);
+    if (cachedBanner) {
+      cachedBanner.dataset.active = '';
+      cachedBanner.style.display = 'none';
+    }
+    const chatArea = win.querySelector(`#chat-area-${uniqueId}`);
+    if (chatArea) {
+      chatArea.dataset.hiddenBySetup = 'true';
+      chatArea.style.display = 'none';
+    }
+    const contentEl = win.querySelector(`#content-${uniqueId}`);
+    if (!contentEl) return;
+
+    const providerLabel = formatProviderLabel(provider);
+    const title = chrome.i18n.getMessage('setupCardTitle') || 'Connect an AI provider';
+    const body = reason === 'missing_endpoint'
+      ? (chrome.i18n.getMessage('setupCardBodyEndpoint') || `Finish configuring your ${providerLabel} endpoint in Settings before summarizing.`)
+      : (chrome.i18n.getMessage('setupCardBodyKey') || `Add your ${providerLabel} API key in Settings to start summarizing pages, YouTube videos, and Reddit threads.`);
+    const note = chrome.i18n.getMessage('setupCardPrivacy') || 'Your key stays in local browser storage and is sent only to the provider you choose.';
+    const btnLabel = chrome.i18n.getMessage('btnOpenSettings') || 'Open Settings';
+
+    contentEl.innerHTML = `
+      <div class="setup-card">
+        <div class="setup-card-title">${escapeHtml(title)}</div>
+        <p class="setup-card-body">${escapeHtml(body)}</p>
+        <p class="setup-card-note">${escapeHtml(note)}</p>
+        <button type="button" id="open-settings-btn-${uniqueId}" class="setup-open-settings-btn">${escapeHtml(btnLabel)}</button>
+      </div>
+    `;
+
+    const openBtn = win.querySelector(`#open-settings-btn-${uniqueId}`);
+    if (openBtn) {
+      openBtn.addEventListener('click', (e) => {
+        if (!e?.isTrusted) return;
+        try {
+          chrome.runtime.sendMessage({ action: 'openOptionsPage' }, () => { void chrome.runtime.lastError; });
+        } catch {}
+      });
+    }
+  }
+
+  function renderCachedSummary(request) {
+    const { uniqueId, summary, savedAt, commandName, originalContext } = request;
+    stopStreamSession(uniqueId);
+    hideLoading(uniqueId);
+    const win = floatingWindows.get(uniqueId);
+    if (!win) return;
+
+    contentBuffers.set(uniqueId, summary || '');
+    renderCache.delete(uniqueId);
+    userScrolledUp.set(uniqueId, false);
+    chatHistories.set(uniqueId, [
+      { role: 'user', content: originalContext || 'Saved summary' },
+      { role: 'assistant', content: summary || '' }
+    ]);
+
+    const chatArea = win.querySelector(`#chat-area-${uniqueId}`);
+    if (chatArea) {
+      chatArea.dataset.hiddenBySetup = '';
+      chatArea.style.display = 'flex';
+    }
+    const cachedBanner = win.querySelector(`#cached-banner-${uniqueId}`);
+    const bannerText = win.querySelector(`#cached-banner-text-${uniqueId}`);
+    if (cachedBanner && bannerText) {
+      const prefix = chrome.i18n.getMessage('cachedBannerLabel') || 'Saved summary';
+      const cmdPart = commandName ? ` · /${commandName}` : '';
+      bannerText.textContent = `${prefix} · ${formatRelativeAge(savedAt)}${cmdPart}`;
+      cachedBanner.dataset.active = 'true';
+      cachedBanner.style.display = 'flex';
+    }
+
+    flushContentRender(uniqueId);
+    setChatEnabled(uniqueId, true, 'placeholderFollowUp');
+  }
+
+  function regenerateFromWindow(uniqueId) {
+    if (activeStreams.has(uniqueId)) return;
+    const win = floatingWindows.get(uniqueId);
+    if (!win) return;
+
+    const operationId = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    startStreamSession(uniqueId, operationId);
+    contentBuffers.set(uniqueId, '');
+    renderCache.delete(uniqueId);
+    chatHistories.delete(uniqueId);
+    userScrolledUp.set(uniqueId, false);
+
+    const cachedBanner = win.querySelector(`#cached-banner-${uniqueId}`);
+    if (cachedBanner) {
+      cachedBanner.dataset.active = '';
+      cachedBanner.style.display = 'none';
+    }
+    const contentEl = win.querySelector(`#content-${uniqueId}`);
+    if (contentEl) {
+      contentEl.innerHTML = '';
+    }
+    showLoading(uniqueId);
+    setChatEnabled(uniqueId, false, 'placeholderThinking');
+
+    const onFailure = (message) => {
+      if (streamOperations.get(uniqueId)?.operationId !== operationId || !activeStreams.has(uniqueId)) return;
+      stopStreamSession(uniqueId);
+      hideLoading(uniqueId);
+      handleMessage(`[Error] Could not refresh summary: ${message}`, uniqueId);
+      flushContentRender(uniqueId);
+      setChatEnabled(uniqueId, true, 'placeholderFollowUp');
+    };
+
+    try {
+      chrome.runtime.sendMessage({
+        action: 'regenerateSummary',
+        uniqueId,
+        operationId
+      }, (response) => {
+        const error = chrome.runtime.lastError?.message ||
+          (response?.success !== true ? response?.error || 'Request was not acknowledged.' : '');
+        if (error) onFailure(error);
+      });
+    } catch (error) {
+      onFailure(error.message);
     }
   }
 

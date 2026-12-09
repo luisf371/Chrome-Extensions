@@ -195,7 +195,7 @@
     "description": "Timestamp prompt label"
   },
   "helpTimestampPrompt": {
-    "message": "Estas instruções são anexadas ao prompt do sistema apenas quando os timestamps estão habilitados.",
+    "message": "Estas instruções são adicionadas ao prompt do sistema apenas em páginas do YouTube quando os carimbos de data e hora estão ativados.",
     "description": "Timestamp prompt help"
   },
   "labelSubtitleType": {
@@ -235,7 +235,7 @@
     "description": "Max comments label"
   },
   "helpMaxComments": {
-    "message": "Número máximo de tópicos de nível superior a incluir (1-100).",
+    "message": "Número máximo de tópicos de nível superior a incluir (1-500).",
     "description": "Max comments help"
   },
   "labelReplyDepth": {
@@ -425,5 +425,77 @@
   "tooltipIsDefault": {
     "message": "Comando padrão: é executado ao clicar no ícone da barra de ferramentas. Clique para remover.",
     "description": "Tooltip for the active default-command star button"
+  },
+  "setupCardTitle": {
+    "message": "Conectar um provedor de IA",
+    "description": "First-run setup card title"
+  },
+  "setupCardBodyKey": {
+    "message": "Adicione sua chave de API nas Configurações para começar a resumir páginas, vídeos do YouTube e tópicos do Reddit.",
+    "description": "First-run setup card missing key message"
+  },
+  "setupCardBodyEndpoint": {
+    "message": "Conclua a configuração do endpoint do provedor nas Configurações antes de resumir.",
+    "description": "First-run setup card missing endpoint message"
+  },
+  "setupCardPrivacy": {
+    "message": "Sua chave permanece no armazenamento local do navegador e é enviada apenas ao provedor escolhido.",
+    "description": "First-run setup card privacy note"
+  },
+  "btnOpenSettings": {
+    "message": "Abrir Configurações",
+    "description": "Open extension settings button"
+  },
+  "cachedBannerLabel": {
+    "message": "Resumo salvo",
+    "description": "Label shown on cached summary banner"
+  },
+  "btnRefreshSummary": {
+    "message": "Atualizar",
+    "description": "Button to regenerate a cached summary"
+  },
+  "cardShortcut": {
+    "message": "Atalho de teclado",
+    "description": "Keyboard shortcut card title"
+  },
+  "helpShortcut": {
+    "message": "Gere um resumo sem clicar no ícone da barra. Você pode alterar o atalho nas configurações de extensões do Chrome.",
+    "description": "Keyboard shortcut help text"
+  },
+  "btnCustomizeShortcut": {
+    "message": "Personalizar atalho",
+    "description": "Button to open Chrome shortcuts page"
+  },
+  "shortcutNotSet": {
+    "message": "Não definido",
+    "description": "Shown when no keyboard shortcut is bound"
+  },
+  "cardHistory": {
+    "message": "Histórico de resumos",
+    "description": "Summary history card title"
+  },
+  "labelSummaryHistory": {
+    "message": "Salvar os últimos 25 resumos localmente",
+    "description": "Toggle label for saving local summary history"
+  },
+  "helpSummaryHistory": {
+    "message": "Reabrir ou atualizar uma página exibe o resumo salvo localmente sem chamar a API novamente.",
+    "description": "Help text for summary history"
+  },
+  "btnClearHistory": {
+    "message": "Limpar histórico",
+    "description": "Button to clear saved summary history"
+  },
+  "statusHistoryCleared": {
+    "message": "Histórico de resumos limpo",
+    "description": "Toast shown after clearing summary history"
+  },
+  "labelCondenseTimestamps": {
+    "message": "Agrupar marcações de tempo (a cada 15s)",
+    "description": "Toggle label for 15-second YouTube timestamp grouping"
+  },
+  "helpCondenseTimestamps": {
+    "message": "Insere uma marcação de tempo a cada 15 segundos em vez de em cada linha de legenda para reduzir tokens e custo de API.",
+    "description": "Help text for 15-second YouTube timestamp grouping"
   }
 }

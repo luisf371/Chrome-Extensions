@@ -1,7 +1,7 @@
 // background.js - Chrome Extension Service Worker
 // Handles URL content extraction and API communication for summarization
 
-importScripts('shared/azure-utils.js', 'shared/error-utils.js', 'shared/default-prompts.js');
+importScripts('shared/azure-utils.js', 'shared/provider-utils.js', 'shared/error-utils.js', 'shared/default-prompts.js');
 
 // Handle expected AbortErrors from cancelled API requests
 self.addEventListener('unhandledrejection', event => {
@@ -28,10 +28,15 @@ const CONFIG = {
 };
 
 // DEFAULT_AZURE_API_VERSION, normalizeAzureResourceName, buildAzureApiUrl
-// are provided by shared/azure-utils.js (loaded via importScripts above).
+// are provided by shared/azure-utils.js; ZAI_CODING_* and provider helpers are
+// provided by shared/provider-utils.js (both loaded via importScripts above).
 
-const ZAI_CODING_BASE_URL = 'https://api.z.ai/api/coding/paas/v4';
-const ZAI_CODING_CHAT_COMPLETIONS_URL = ZAI_CODING_BASE_URL + '/chat/completions';
+const MAX_SUMMARY_HISTORY = 25;
+const MAX_HISTORY_SUMMARY_CHARS = 100000;
+const MAX_HISTORY_TITLE_CHARS = 200;
+const TRACKING_QUERY_PARAMS = new Set([
+  'fbclid', 'gclid', 'dclid', 'msclkid', 'mc_cid', 'mc_eid', 'ref_src', 'igshid', 'si'
+]);
 
 function beginOperation(uniqueId, tabId, operationId = crypto.randomUUID(), documentId = null) {
   const operation = { uniqueId, tabId, operationId, documentId, controller: new AbortController(), cancelled: false, settled: false, reader: null, timeoutId: null };
@@ -574,11 +579,21 @@ function queueContextMenuSetup() {
   return contextMenuSetupChain;
 }
 
+async function runWithDefaultSlashCommand(tab, directTextContent = null) {
+  const result = await chrome.storage.local.get(['slashCommands']);
+  const commands = Array.isArray(result?.slashCommands) ? result.slashCommands : [];
+  const defaultCommand = commands.find(cmd => cmd && cmd.isDefault && cmd.command && cmd.prompt);
+  if (defaultCommand) {
+    await handleIconClick(tab, directTextContent, defaultCommand.prompt, defaultCommand.command);
+  } else {
+    await handleIconClick(tab, directTextContent);
+  }
+}
+
 // Handle context menu clicks
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === CONFIG.CONTEXT_MENU_ID && info.selectionText) {
-    // Existing: Summarize selection with default prompt
-    handleIconClick(tab, info.selectionText).catch(err => {
+    runWithDefaultSlashCommand(tab, info.selectionText).catch(err => {
       console.log('[Background] Context menu handler error:', err);
     });
   } else if (typeof info.menuItemId === 'string' && info.menuItemId.startsWith('slash-cmd-')) {
@@ -642,11 +657,21 @@ async function setupContextMenu() {
   }
 }
 
-// Add message listener for stopping API requests and handling follow-ups
+// Add message listener for stopping API requests, follow-ups, regeneration, and opening settings
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (!request || !['stopApiRequest', 'submitFollowUp'].includes(request.action)) return;
-  if (sender?.id !== chrome.runtime.id || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0 ||
-      !Number.isSafeInteger(request.uniqueId) || typeof request.operationId !== 'string' || !request.operationId ||
+  if (!request || !['stopApiRequest', 'submitFollowUp', 'regenerateSummary', 'openOptionsPage'].includes(request.action)) return;
+  if (sender?.id !== chrome.runtime.id || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0) {
+    sendResponse({ success: false, error: 'Invalid request or sender.' });
+    return;
+  }
+  if (request.action === 'openOptionsPage') {
+    Promise.resolve(chrome.runtime.openOptionsPage?.()).then(
+      () => sendResponse({ success: true }),
+      error => sendResponse({ success: false, error: error?.message || 'Could not open settings.' })
+    );
+    return true;
+  }
+  if (!Number.isSafeInteger(request.uniqueId) || typeof request.operationId !== 'string' || !request.operationId ||
       (request.action === 'submitFollowUp' && !validFollowUpMessages(request.messages))) {
     sendResponse({ success: false, error: 'Invalid request or sender.' });
     return;
@@ -696,9 +721,45 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       assertOperation(operation);
       tabIdMap.set(request.uniqueId, sender.tab.id);
       sendResponse({ success: true });
-      await makeApiCall(request.messages, request.uniqueId, null, null, { operation });
+      if (request.action === 'regenerateSummary') {
+        const stored = await awaitOperation(operation, chrome.storage.local.get([
+          'apiUrl', 'model', 'apiKey', 'apiProvider', 'providerConfigs',
+          'azureResource', 'azureDeployment', 'azureApiVersion', 'openrouterDisableReasoning',
+          'enableDebugMode'
+        ]));
+        assertOperation(operation);
+        const setupNeeded = getSetupRequirement(stored);
+        if (setupNeeded) {
+          await sendOperationMessage(operation, { action: 'hideLoading' });
+          await sendOperationMessage(operation, {
+            action: 'showSetupCard',
+            provider: setupNeeded.provider,
+            reason: setupNeeded.reason
+          });
+          removeSession(request.uniqueId);
+          return;
+        }
+        const targetUrl = owner.tabUrl || sender.tab.url || '';
+        const targetTitle = owner.tabTitle || sender.tab.title || '';
+        const { content, isYouTube } = await extractTabContent(targetUrl, operation);
+        await makeApiCall(content, request.uniqueId, owner.customPrompt || null, owner.commandName || null, {
+          operation,
+          isYouTube,
+          tabUrl: targetUrl,
+          tabTitle: targetTitle,
+          isSelection: false
+        });
+        return;
+      }
+      await makeApiCall(request.messages, request.uniqueId, null, null, {
+        operation,
+        isYouTube: Boolean(owner.isYouTube)
+      });
     } catch (error) {
       sendResponse({ success: false, error: operation.cancelled ? 'Request stopped.' : error.message });
+      if (request.action === 'regenerateSummary' && !operation.cancelled && ownsOperation(operation)) {
+        await handleApiError(request.uniqueId, error.message, operation);
+      }
       await operation.recoveryPromise;
       finishOperation(operation);
     }
@@ -711,17 +772,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 // (its prompt is combined with the hard-rules system prompt); otherwise the plain
 // system prompt is used.
 chrome.action.onClicked.addListener((tab) => {
-  chrome.storage.local.get(['slashCommands'], (result) => {
-    const commands = Array.isArray(result.slashCommands) ? result.slashCommands : [];
-    const defaultCommand = commands.find(cmd => cmd && cmd.isDefault && cmd.command && cmd.prompt);
-
-    const clickPromise = defaultCommand
-      ? handleIconClick(tab, null, defaultCommand.prompt, defaultCommand.command)
-      : handleIconClick(tab);
-
-    clickPromise.catch(err => {
-      console.log('[Background] handleIconClick error:', err);
-    });
+  runWithDefaultSlashCommand(tab, null).catch(err => {
+    console.log('[Background] handleIconClick error:', err);
   });
 });
 
@@ -765,6 +817,108 @@ function parseYouTubeVideoUrl(url) {
   }
 }
 
+function normalizeHistoryUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const youTube = parseYouTubeVideoUrl(rawUrl);
+    if (youTube) {
+      if (!youTube.videoId) return null;
+      return parsed.pathname.startsWith('/shorts/')
+        ? `https://www.youtube.com/shorts/${youTube.videoId}`
+        : `https://www.youtube.com/watch?v=${youTube.videoId}`;
+    }
+    parsed.hash = '';
+    for (const key of [...parsed.searchParams.keys()]) {
+      const lower = key.toLowerCase();
+      if (lower.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(lower)) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    parsed.searchParams.sort();
+    parsed.hostname = parsed.hostname.toLowerCase();
+    if (parsed.pathname.length > 1 && parsed.pathname.endsWith('/')) {
+      parsed.pathname = parsed.pathname.slice(0, -1);
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function findCachedSummary(history, normalizedUrl, commandName = '') {
+  if (!Array.isArray(history) || !normalizedUrl) return null;
+  const targetCmd = (commandName || '').toLowerCase();
+  return history.find(entry =>
+    entry &&
+    entry.url === normalizedUrl &&
+    (entry.commandName || '').toLowerCase() === targetCmd &&
+    typeof entry.summary === 'string' &&
+    entry.summary.trim().length > 0
+  ) || null;
+}
+
+async function saveSummaryToHistory(entry) {
+  try {
+    if (!entry?.url || typeof entry.summary !== 'string' || !entry.summary.trim()) return;
+    const result = await chrome.storage.local.get(['summaryHistory']);
+    const existing = Array.isArray(result?.summaryHistory) ? result.summaryHistory : [];
+    const targetCmd = (entry.commandName || '').toLowerCase();
+    const filtered = existing.filter(item =>
+      item && !(item.url === entry.url && (item.commandName || '').toLowerCase() === targetCmd)
+    );
+    const sanitized = {
+      url: entry.url,
+      rawUrl: typeof entry.rawUrl === 'string' ? entry.rawUrl : entry.url,
+      title: String(entry.title || '').slice(0, MAX_HISTORY_TITLE_CHARS),
+      commandName: entry.commandName || '',
+      model: entry.model || '',
+      provider: entry.provider || '',
+      summary: entry.summary.slice(0, MAX_HISTORY_SUMMARY_CHARS),
+      isYouTube: Boolean(entry.isYouTube),
+      savedAt: entry.savedAt || Date.now()
+    };
+    const nextHistory = [sanitized, ...filtered].slice(0, MAX_SUMMARY_HISTORY);
+    await chrome.storage.local.set({ summaryHistory: nextHistory });
+  } catch (error) {
+    console.log('[Background] saveSummaryToHistory error:', error?.message || error);
+  }
+}
+
+function buildCachedFollowUpContext(entry) {
+  const label = entry?.title || entry?.rawUrl || entry?.url || 'this page';
+  const ref = entry?.rawUrl || entry?.url || '';
+  return `Saved summary context for "${label}"${ref ? ` (${ref})` : ''}. The assistant previously produced the summary below.`;
+}
+
+async function extractTabContent(tabUrl, operation) {
+  let extractorFn, errorContext;
+  const youTube = parseYouTubeVideoUrl(tabUrl);
+  if (youTube) {
+    if (!youTube.videoId) throw new Error('Could not extract video ID from the URL.');
+    extractorFn = (operationId) => extractYouTubeCaptions(operationId);
+    errorContext = 'YouTube video';
+  } else if (tabUrl.match(/reddit\.com\/r\/.*\/comments\//)) {
+    extractorFn = (operationId) => extractRedditThread(operationId);
+    errorContext = 'Reddit thread';
+  } else {
+    extractorFn = () => getPageContent();
+    errorContext = 'page';
+  }
+  const target = operation.documentId ? { tabId: operation.tabId, documentIds: [operation.documentId] } : { tabId: operation.tabId };
+  await awaitOperation(operation, chrome.scripting.executeScript({ target, files: ['scripts/content-scraper.js'] }));
+  assertOperation(operation);
+  operation.extracting = true;
+  const results = await awaitOperation(operation, chrome.scripting.executeScript({
+    target, func: extractorFn, args: [operation.operationId]
+  }));
+  operation.extracting = false;
+  assertOperation(operation);
+  const content = results?.[0]?.result;
+  if (typeof content !== 'string' || !content.trim()) throw new Error(`Could not extract content from this ${errorContext}.`);
+  return { content, isYouTube: Boolean(youTube) };
+}
+
 async function handleIconClick(tab, directTextContent = null, customPrompt = null, commandName = null) {
   if (!tab || !Number.isInteger(tab.id) || !tab.url) return;
   if (isRestrictedUrl(tab.url)) {
@@ -785,47 +939,94 @@ async function runIconClick(tab, directTextContent, customPrompt, commandName) {
   const operation = beginOperation(uniqueId, tab.id);
   tabIdMap.set(uniqueId, tab.id);
   try {
-    const injection = await awaitOperation(operation, chrome.scripting.executeScript({
-      target: { tabId: tab.id }, files: ['content.js']
-    }));
+    const [injection, stored] = await awaitOperation(operation, Promise.all([
+      chrome.scripting.executeScript({
+        target: { tabId: tab.id }, files: ['content.js']
+      }),
+      chrome.storage.local.get([
+        'apiUrl', 'model', 'apiKey', 'apiProvider', 'providerConfigs',
+        'azureResource', 'azureDeployment', 'azureApiVersion', 'openrouterDisableReasoning',
+        'enableDebugMode', 'enableSummaryHistory', 'summaryHistory'
+      ])
+    ]));
     assertOperation(operation);
     operation.documentId = injection?.[0]?.documentId || null;
-    const owner = { tabId: tab.id, documentId: operation.documentId, lastOperationId: operation.operationId };
+    const youTube = parseYouTubeVideoUrl(tab.url);
+    const isYouTube = Boolean(youTube) && !directTextContent;
+    const owner = {
+      tabId: tab.id,
+      documentId: operation.documentId,
+      lastOperationId: operation.operationId,
+      isYouTube,
+      tabUrl: tab.url,
+      tabTitle: tab.title || '',
+      customPrompt: customPrompt || null,
+      commandName: commandName || null
+    };
     sessionOwners.set(uniqueId, owner);
     await awaitOperation(operation, chrome.storage.session.set({ [`summarySession:${uniqueId}`]: owner }));
+
+    const shouldUseHistory = !directTextContent && !stored?.enableDebugMode && stored?.enableSummaryHistory !== false;
+    const normalizedUrl = shouldUseHistory ? normalizeHistoryUrl(tab.url) : null;
+    const cached = normalizedUrl ? findCachedSummary(stored?.summaryHistory, normalizedUrl, commandName) : null;
+    if (cached) {
+      const ready = await sendOperationMessage(operation, { action: 'createFloatingWindow', showLoading: false });
+      assertOperation(operation);
+      if (!ready?.success) throw new Error(ready?.error || 'Could not initialize the summary window.');
+      operation.uiReady = true;
+      operation.notified = true;
+      await sendOperationMessage(operation, {
+        action: 'renderCachedSummary',
+        summary: cached.summary,
+        savedAt: cached.savedAt,
+        commandName: cached.commandName || '',
+        model: cached.model || '',
+        title: cached.title || tab.title || '',
+        url: cached.rawUrl || tab.url,
+        originalContext: buildCachedFollowUpContext(cached)
+      });
+      await saveSummaryToHistory({ ...cached, savedAt: cached.savedAt });
+      return;
+    }
+
+    const setupNeeded = getSetupRequirement(stored || {});
+    if (setupNeeded) {
+      const ready = await sendOperationMessage(operation, { action: 'createFloatingWindow', showLoading: false });
+      assertOperation(operation);
+      if (!ready?.success) throw new Error(ready?.error || 'Could not initialize the summary window.');
+      operation.uiReady = true;
+      operation.notified = true;
+      await sendOperationMessage(operation, {
+        action: 'showSetupCard',
+        provider: setupNeeded.provider,
+        reason: setupNeeded.reason
+      });
+      removeSession(uniqueId);
+      return;
+    }
+
     const ready = await sendOperationMessage(operation, { action: 'createFloatingWindow', showLoading: true });
     assertOperation(operation);
     if (!ready?.success) throw new Error(ready?.error || 'Could not initialize the summary window.');
     operation.uiReady = true;
     if (directTextContent) {
-      await makeApiCall(directTextContent, uniqueId, customPrompt, commandName, { operation });
+      await makeApiCall(directTextContent, uniqueId, customPrompt, commandName, {
+        operation,
+        isYouTube: false,
+        tabUrl: tab.url,
+        tabTitle: tab.title || '',
+        isSelection: true
+      });
       return;
     }
-    let extractorFn, errorContext;
-    const youTube = parseYouTubeVideoUrl(tab.url);
-    if (youTube) {
-      if (!youTube.videoId) throw new Error('Could not extract video ID from the URL.');
-      extractorFn = (operationId) => extractYouTubeCaptions(operationId);
-      errorContext = 'YouTube video';
-    } else if (tab.url.match(/reddit\.com\/r\/.*\/comments\//)) {
-      extractorFn = (operationId) => extractRedditThread(operationId);
-      errorContext = 'Reddit thread';
-    } else {
-      extractorFn = () => getPageContent();
-      errorContext = 'page';
-    }
-    const target = operation.documentId ? { tabId: tab.id, documentIds: [operation.documentId] } : { tabId: tab.id };
-    await awaitOperation(operation, chrome.scripting.executeScript({ target, files: ['scripts/content-scraper.js'] }));
-    assertOperation(operation);
-    operation.extracting = true;
-    const results = await awaitOperation(operation, chrome.scripting.executeScript({
-      target, func: extractorFn, args: [operation.operationId]
-    }));
-    operation.extracting = false;
-    assertOperation(operation);
-    const content = results?.[0]?.result;
-    if (typeof content !== 'string' || !content.trim()) throw new Error(`Could not extract content from this ${errorContext}.`);
-    await makeApiCall(content, uniqueId, customPrompt, commandName, { operation });
+    const { content } = await extractTabContent(tab.url, operation);
+    await makeApiCall(content, uniqueId, customPrompt, commandName, {
+      operation,
+      isYouTube,
+      tabUrl: tab.url,
+      tabTitle: tab.title || '',
+      isSelection: false
+    });
   } catch (error) {
     if (!operation.cancelled && ownsOperation(operation)) {
       if (operation.uiReady) await handleApiError(uniqueId, error.message, operation);
@@ -889,17 +1090,21 @@ async function makeApiCall(inputData, uniqueId, customUserPrompt = null, command
     await sendOperationMessage(operation, { action: 'streamStart', originalContext: operation.originalContext || null });
     assertOperation(operation);
     const settings = await awaitOperation(operation, chrome.storage.local.get(
-      ['apiUrl', 'model', 'systemPrompt', 'timestampPrompt', 'apiKey', 'enableDebugMode', 'includeTimestamps', 'apiProvider', 'azureResource', 'azureDeployment', 'azureApiVersion', 'openrouterDisableReasoning']
+      ['apiUrl', 'model', 'systemPrompt', 'timestampPrompt', 'apiKey', 'enableDebugMode', 'includeTimestamps', 'apiProvider', 'providerConfigs', 'azureResource', 'azureDeployment', 'azureApiVersion', 'openrouterDisableReasoning', 'enableSummaryHistory']
     ));
     assertOperation(operation);
-    const { apiUrl, model, systemPrompt, timestampPrompt, apiKey, enableDebugMode, includeTimestamps, apiProvider,
-      azureResource, azureDeployment, azureApiVersion, openrouterDisableReasoning } = settings;
+    const { systemPrompt, timestampPrompt, enableDebugMode, includeTimestamps, enableSummaryHistory } = settings;
+    const resolved = resolveProviderConfig(settings);
+    const { apiKey, model, openrouterDisableReasoning } = resolved;
+    const apiProvider = resolved.apiProvider;
     const adapter = getAdapter(apiProvider);
-    providerKind = (apiProvider || '').toLowerCase();
-    resolvedApiUrl = providerKind === 'azure' ? buildAzureApiUrl({ apiUrl, azureResource, azureDeployment, azureApiVersion })
-      : providerKind === 'glm' ? ZAI_CODING_CHAT_COMPLETIONS_URL : (apiUrl || '').trim();
+    providerKind = apiProvider;
+    resolvedApiUrl = resolved.apiUrl;
     const effectiveSystemPrompt = composeSystemPrompt({
-      systemPrompt, slashCommandPrompt: typeof inputData === 'string' ? customUserPrompt : null, includeTimestamps, timestampPrompt
+      systemPrompt,
+      slashCommandPrompt: typeof inputData === 'string' ? customUserPrompt : null,
+      includeTimestamps: Boolean(includeTimestamps && options.isYouTube),
+      timestampPrompt
     });
     if (enableDebugMode) {
       const debugContent = typeof inputData === 'string' ? inputData : JSON.stringify(inputData, null, 2);
@@ -1014,6 +1219,22 @@ async function makeApiCall(inputData, uniqueId, customUserPrompt = null, command
           assistantMessage: { role: 'assistant', content: fullResponse }
         });
         await sendOperationMessage(operation, { action: 'hideLoading' });
+        if (typeof inputData === 'string' && !options.isSelection && !enableDebugMode && enableSummaryHistory !== false) {
+          const normalizedUrl = normalizeHistoryUrl(options.tabUrl);
+          if (normalizedUrl) {
+            await saveSummaryToHistory({
+              url: normalizedUrl,
+              rawUrl: options.tabUrl,
+              title: options.tabTitle || '',
+              commandName: commandName || '',
+              model,
+              provider: providerKind,
+              summary: fullResponse,
+              isYouTube: Boolean(options.isYouTube),
+              savedAt: Date.now()
+            });
+          }
+        }
         break;
       }
       // Numeric Retry-After up to 10 s is honored; longer means give up. Dates/missing use 1 s, 2 s.
