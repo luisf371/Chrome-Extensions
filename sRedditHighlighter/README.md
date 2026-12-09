@@ -1,19 +1,19 @@
-![Project Banner](path/to/image.png)
-<!-- Replace with actual banner if available -->
+![sRedditHighlighter Banner](./images/marquee.png)
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 ![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-F7DF1E.svg)
-![Version: 4.0.0](https://img.shields.io/badge/Version-4.0.0-green.svg)
+![Version: 1.5.1](https://img.shields.io/badge/Version-1.5.1-green.svg)
 
-sRedditHighlighter automatically tracks and highlights any new comments added to a thread since your last visit. It works seamlessly across old Reddit, new Reddit, and the standard redesign.
+sRedditHighlighter automatically tracks and highlights any new comments added to a thread since your last visit. It works across `old.reddit.com`, `new.reddit.com`, `sh.reddit.com`, and `www.reddit.com`.
 
 ## Key Features
 
 *   **Smart Highlighting**: Instantly see which comments are new when you return to a discussion.
-*   **Broad Compatibility**: Full support for old.reddit.com, new.reddit.com, and the main site.
-*   **Automatic Tracking**: Remembers your last visit time for every thread you open.
-*   **Clean Integration**: Highlights blend perfectly with the Reddit UI for a natural reading experience.
-*   **Persistent Storage**: Uses browser storage to keep your visit history synced across sessions.
+*   **Broad Compatibility**: Full support for `old.reddit.com`, `new.reddit.com`, `sh.reddit.com`, and `www.reddit.com`.
+*   **Keyboard & Icon Navigation**: Press `W` for next new comment or `Q` for previous (looping, skipping collapsed threads), or click the toolbar icon to jump to the next new reply.
+*   **Automatic Tracking**: Saves each thread's visit checkpoint when the thread loads.
+*   **Clean Integration**: Customizable light and dark highlight colors that blend with the Reddit UI.
+*   **Local Storage**: Uses Chrome storage to keep your visit history locally on your device.
 
 ## Quick Start
 

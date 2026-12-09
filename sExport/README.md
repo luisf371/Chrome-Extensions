@@ -1,13 +1,18 @@
+![sExport Tabs Banner](./images/marquee.png)
+
+![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-F7DF1E.svg)
+![Version: 0.4.1](https://img.shields.io/badge/Version-0.4.1-purple.svg)
+
 # sExport Tabs (Chrome Extension, MV3)
 
-Exports all currently-open tabs to a plain text file (grouped by **window** and **tab group**) and can later import that file to restore the windows/groups in a new session.
+Exports all currently-open tabs to a plain text file (grouped by **window** and **tab group**) and can later import that file to restore the windows and groups in a new session.
 
 ## Install (Load Unpacked)
 
 1. Open `chrome://extensions`
 2. Enable **Developer mode**
 3. Click **Load unpacked**
-4. Select this folder: `D:\Chrome Extensions\sExport`
+4. Select the `sExport` folder
 
 ## Use
 

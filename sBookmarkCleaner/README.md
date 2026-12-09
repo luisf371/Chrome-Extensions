@@ -1,9 +1,8 @@
-![Project Banner](path/to/image.png)
-<!-- Replace with actual banner if available -->
+![sBookmarkCleaner Banner](./images/marquee.png)
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 ![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-F7DF1E.svg)
-![Version: 1.0.0](https://img.shields.io/badge/Version-1.0.0-blue.svg)
+![Version: 1.3](https://img.shields.io/badge/Version-1.3-blue.svg)
 
 🌍 **Supported Languages:** English, Spanish, French, Japanese, Portuguese (Brazil), Chinese (Simplified)
 

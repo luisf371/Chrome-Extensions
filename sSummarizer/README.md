@@ -1,7 +1,6 @@
-![Project Banner](./images/ss-banner.png)
-<!-- Main project branding banner -->
+![sSummarizer Banner](./images/ss-marquee.png)
 
-![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg) ![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-F7DF1E.svg) ![Version: 1.5](https://img.shields.io/badge/Version-1.9-green.svg)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg) ![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-F7DF1E.svg) ![Version: 2.1](https://img.shields.io/badge/Version-2.1-green.svg)
 
 🌍 **Supported Languages:** English, Spanish, French, Japanese, Portuguese (Brazil), Chinese (Simplified)
 
@@ -18,17 +17,20 @@ sSummarizer is a lightweight, browser-native extension that runs entirely on you
 ## Key Features
 
 *   **Multi-Platform Support**: Summarize web pages, news articles, YouTube videos and Shorts, and Reddit threads.
-*   **AI Provider Choice**: Connect directly to OpenAI, Azure OpenAI, Anthropic Claude, Google Gemini, Groq, OpenRouter, Perplexity, or GLM.
-*   **Custom Slash Commands**: Create and save personalized shortcuts like `/tldr` or `/faq` that customize how the AI responds.
+*   **Clickable YouTube Timestamps**: Time references like `[03:45]` jump the YouTube video straight to that moment, with optional 15-second transcript timestamp grouping to reduce token usage.
+*   **AI Provider Choice**: Connect directly to OpenAI, Azure OpenAI, Anthropic Claude, Google Gemini, Groq, OpenRouter, Perplexity, or GLM, with separate saved API key and model settings per provider.
+*   **Custom Slash Commands**: Create and save personalized shortcuts like `/tldr`, `/faq`, or `/bullets` and star one as your default command.
 *   **Quick Slash Selection**: Choose from your saved commands to instantly generate the summary in your preferred style.
-*   **Interactive Chat**:  Keep the conversation going by asking follow-up questions!
+*   **Interactive Chat**: Keep the conversation going by asking follow-up questions in context.
+*   **Local Summary History**: Caches the last 25 page summaries locally by URL so reopening a page shows the saved summary right away, with **Refresh** and **Clear History** controls.
+*   **Keyboard Shortcut**: Press `Alt+Shift+S` (`Ctrl+Shift+S` on macOS) to summarize the active page, customizable in Chrome's extension shortcuts settings.
 *   **Streaming Support**: Watch the summary write itself in real-time. Dropped or overloaded streams retry automatically and continue where they stopped.
-*   **Context Menu**: Highlight any text on a page, right-click, and easily summarize just that specific part.
+*   **Context Menu**: Highlight any text on a page, right-click, and summarize just that selection using your starred default command.
 
 ## Quick Start
 
 ### Install from Chrome Web Store
-1. Visit the [Chrome Web Store](https://chrome.google.com/webstore) (Coming Soon).
+1. Visit [sSummarizer on the Chrome Web Store](https://chromewebstore.google.com/detail/mfeinoceemlohofficjnlgdbfaomhhpj).
 2. Click **Add to Chrome**.
 
 ### Manual Installation

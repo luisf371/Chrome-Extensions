@@ -1,9 +1,8 @@
-![Project Banner](path/to/image.png)
-<!-- Replace with actual banner if available -->
+![sTabControl Banner](./images/marquee.png)
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 ![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-F7DF1E.svg)
-![Version: 1.0.0](https://img.shields.io/badge/Version-1.0.0-green.svg)
+![Version: 1.5](https://img.shields.io/badge/Version-1.5-green.svg)
 
 🌍 **Supported Languages:** English, Spanish, French, Japanese, Portuguese (Brazil), Chinese (Simplified)
 
@@ -20,7 +19,7 @@ sTabControl gives you total mastery over how your browser handles new and closed
 ## Quick Start
 
 ### Install from Chrome Web Store
-1. Visit the [Chrome Web Store](https://chrome.google.com/webstore) (Coming Soon).
+1. Visit [sTabControl on the Chrome Web Store](https://chromewebstore.google.com/detail/hblpjefcbinlhnbjlimmnmjldbobgcfc).
 2. Click **Add to Chrome**.
 
 ### Manual Installation

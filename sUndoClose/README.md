@@ -1,11 +1,10 @@
-![Project Banner](path/to/image.png)
-<!-- Replace with actual banner if available -->
+![sUndoClose Banner](./images/marquee.png)
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 ![Language: JavaScript](https://img.shields.io/badge/Language-JavaScript-F7DF1E.svg)
-![Version: 1.0.0](https://img.shields.io/badge/Version-1.0.0-green.svg)
+![Version: 1.3](https://img.shields.io/badge/Version-1.3-green.svg)
 
-🌍 **Supported Languages:** English, Spanish, Hungarian, Japanese, Russian, Serbian, Chinese Simplified, Chinese Traditional
+🌍 **Supported Languages:** English, Spanish, French, Hungarian, Japanese, Portuguese (Brazil), Russian, Serbian, Chinese Simplified, Chinese Traditional
 
 sUndoClose is the easiest way to bring back recently closed tabs with a single click or keyboard shortcut. It keeps a clean, searchable history of your activity so you never lose a page again.
 
@@ -31,7 +30,7 @@ sUndoClose is the easiest way to bring back recently closed tabs with a single c
 
 ## Overview
 
-sUndoClose is a modernized Manifest V3 fork of the classic "Sexy Undo Close Tab" extension. It uses the `chrome.history` and `chrome.sessions` APIs to track closed pages while maintaining a lightweight footprint and 100% privacy.
+sUndoClose is a modernized Manifest V3 fork of the classic "Sexy Undo Close Tab" extension. It uses the `chrome.tabs`, `chrome.storage`, and `chrome.history` APIs to track closed pages locally while maintaining a lightweight footprint and 100% privacy.
 
 ## FAQ
 
